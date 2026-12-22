@@ -9,6 +9,7 @@
   const date = byId('date');
   const query = byId('query');
   const reset = byId('reset');
+  const fold = byId('fold');
   const wide = matchMedia('(min-width: 960px)');
   const nodes = new Map();
   const normalize = s => s.toLowerCase().normalize('NFKC').replace(/[\s‐‑–_-]/g, '');
@@ -33,6 +34,7 @@
     };
     node.search = normalize([node.title, ...node.body.map(el => el.textContent)].join(' '));
     nodes.set(node.id, node);
+    if (source.dataset.alias) nodes.set(source.dataset.alias, node);
     return node;
   }
   const journals = [...days.querySelectorAll(':scope > article')].map(article => {
@@ -54,6 +56,7 @@
       const h3 = create('h3');
       const a = link(row.main, 'trunk');
       a.prepend(create('span', 'num', row.number));
+      a.append(create('span', 'tally', row.questions.length + ' 题'));
       row.main.anchor = a;
       h3.append(a);
       primary.append(h3);
@@ -79,7 +82,10 @@
   let selected = null;
   let first = null;
   function render(node, navigate = false) {
-    if (selected) selected.anchor.removeAttribute('aria-current');
+    if (selected) {
+      selected.anchor.removeAttribute('aria-current');
+      selected.row.el.classList.remove('reading');
+    }
     selected = node;
     reader.hidden = true;
     if (!node) {
@@ -87,6 +93,7 @@
       return;
     }
     const {row, parent, anchor} = node;
+    row.el.classList.add('reading');
     anchor.setAttribute('aria-current', 'location');
     if (wide.matches) dock.append(reader);
     else if (parent) anchor.after(reader);
@@ -108,16 +115,12 @@
     const nav = create('nav', 'related');
     if (parent) nav.append(link(parent, 'up', '← 回到主干 · ' + parent.title));
     else {
-      const questions = row.questions.filter(q => q.visible);
-      if (wide.matches && questions.length) {
-        nav.append(create('h4', '', '当时遇到的问题'));
-        questions.forEach(q => nav.append(link(q, 'review')));
-      }
       const next = row.day.rows.slice(row.index + 1).find(r => r.main.visible);
       if (next) nav.append(link(next.main, 'next', '下一步 · ' + next.main.title + ' →'));
     }
     if (nav.children.length) reader.append(nav);
     reader.hidden = false;
+    reader.scrollTop = 0;
     if (navigate) {
       const rect = anchor.getBoundingClientRect();
       const end = wide.matches ? rect.bottom : reader.getBoundingClientRect().bottom;
@@ -131,6 +134,9 @@
   // Keep matching questions attached to their original parent, even for a search in an answer.
   function filter() {
     const term = normalize(query.value);
+    // Search results must include matching branches even in overview mode.
+    document.body.classList.toggle('searching', Boolean(term));
+    fold.hidden = Boolean(term);
     first = null;
     let steps = 0, count = 0;
     for (const day of journals) {
@@ -189,6 +195,12 @@
     filter();
     render(wide.matches ? first : null);
   }
+  fold.addEventListener('click', () => {
+    const compact = document.body.classList.toggle('compact');
+    fold.setAttribute('aria-pressed', String(compact));
+    fold.textContent = compact ? '展开全部旁枝' : '只展开当前主干';
+    if (compact && !selected && first) render(first);
+  });
   query.addEventListener('input', changeFilter);
   date.addEventListener('change', changeFilter);
   reset.addEventListener('click', () => {

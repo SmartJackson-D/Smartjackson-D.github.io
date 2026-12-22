@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>硬件学习笔记 · 学习树</title>
   <meta name="description" content="沿着实验步骤复习嵌入式硬件。点开主干看实验结果，点开旁枝看当时遇到的问题和解法。">
-  <link rel="stylesheet" href="../styles/hardware.css?v=tree1">
-  <script src="../scripts/hardware.js?v=tree1" defer></script>
+  <link rel="stylesheet" href="../styles/hardware.css?v=tree2">
+  <script src="../scripts/hardware.js?v=tree2" defer></script>
 </head>
 <body>
   <header id="top">
@@ -25,117 +25,338 @@
       </div>
     </div>
     <div id="guide" hidden>
-      <span>点主干看实验</span><span>点旁枝看解答</span>
+      <span>点主干看实验</span><span>点旁枝看当时的想法和解法</span>
+      <button type="button" id="fold" aria-pressed="false">只展开当前主干</button>
       <span id="results" role="status"></span>
     </div>
   </header>
   <div id="workspace">
     <main id="days">
-      <!-- 一天一篇 article#day-YYYY-MM-DD，按日期倒序。header 内含 time[datetime]、h2、p。
-           每步 section#dYYYYMMDD-名称 内放 h3 与简短 p。每个旁枝用 details#dYYYYMMDD-问题名，
-           内放 summary 和简短 p。所有 id 全页唯一，已经使用的 id 保持不变。footer 可写一项待做。 -->
+      <!-- 一天一篇 article#day-YYYY-MM-DD，按日期倒序。同日追加或补充，保留其他记录、旧链接及手动修改。
+           header 放 time[datetime]、h2 和当日实测摘要。每个 section#dYYYYMMDD-主题 用 h3 和分段 p，讲清目的、做法、现象。
+           只将本人确实问过的问题、遇到的困惑归入 details#dYYYYMMDD-问题。summary 写问题，p 先还原本人想法或观察，再讲处理和验证。
+           p 以 strong 标明这一段的作用。代码用 code 并转义，整行示例可用 p.snippet。所有 id 和 data-alias 唯一；footer 只列一项待做。 -->
       <article id="day-2026-12-22">
         <header>
           <time datetime="2026-12-22">2026 年 12 月 22 日</time>
           <h2>ESP32-S3 网络监控器</h2>
-          <p>OLED 已经能显示 IP、信号强度和实时曲线。每秒采一个点，新点从左边进入。</p>
+          <p>从串口读到信号，再把它画到 OLED 上。每秒采一个点，新点从左边进入，旧点向右移动。</p>
         </header>
         <section id="d20261222-serial">
-          <h3>烧录与串口输出</h3>
-          <p>用 PlatformIO 把 Arduino 程序烧进 ESP32-S3。串口两端都设为 <code>115200</code>，复位后能看到自己写的 Hello。</p>
+          <h3>认板与验证串口</h3>
+          <p><strong>实验目标</strong>先确认是哪块开发板，再弄清楚电脑和主控之间的数据走哪条路。模组丝印是 <code>ESP32-S3-WROOM-1 N16R8</code>，板上有 UART 和 USB 两个接口。</p>
+          <p><strong>我怎么做</strong>先接左侧 UART，设备管理器显示 CP210x。再按住 RESET 观察端口，换到右侧 USB 时，电脑识别成了 USB 串行设备。</p>
+          <p><strong>我看到的</strong>按住 RESET 时左边的串口还在。松开后，串口先出现启动日志，再出现程序打印的 Hello。这两个现象分别说明转接芯片仍在线、主控已经重新启动。</p>
           <details id="d20261222-reset">
-            <summary>按 RESET 后串口为什么还在？</summary>
-            <p>这块板的 UART 口通过 CP210x 连接电脑。按 RESET 时主控重启，转接芯片仍然通电，所以电脑还能看到这个串口。</p>
+            <summary>按着 RESET，为什么电脑上的串口还在？</summary>
+            <p><strong>我的理解</strong>我按的是主控的复位键。电脑看到的串口来自另一颗转接芯片，所以主控停下来时，电脑仍能认出串口。</p>
+            <p><strong>对照两个接口</strong>左侧 UART 经 CP210x 转接，复位主控不会切断转接芯片的电源。右侧 USB 直连 ESP32-S3，主控重新启动时，这个 USB 设备可能重新枚举。</p>
           </details>
           <details id="d20261222-boot">
-            <summary>Hello 前面的 load 和 entry 是什么？</summary>
-            <p>这是启动日志。<code>load</code> 记录装载地址和长度，<code>entry</code> 是接下来要执行的入口地址，之后才轮到自己的程序打印 Hello。</p>
+            <summary>Hello 前面的 SPIWP、mode、load 和 entry 怎么读？</summary>
+            <p><strong>我看到的</strong>我只在 <code>setup()</code> 里打印了 Hello，可每次复位，前面都会多出几行带地址和长度的信息。</p>
+            <p><strong>按启动顺序读</strong><code>rst</code> 和 <code>boot</code> 说明复位原因及启动方式。<code>SPIWP</code> 是 Flash 写保护引脚的配置信息，<code>mode:DIO</code> 和 <code>clock div</code> 说明启动时读取 Flash 的模式和时钟分频。</p>
+            <p><strong>怎样看最后几行</strong>每条 <code>load</code> 表示把一段内容装入内存，地址后面的 <code>len</code> 是字节数。<code>entry</code> 指向接下来执行的入口。看到自己的 Hello，才说明程序已运行到那条打印语句。</p>
           </details>
-          <details id="d20261222-flash">
-            <summary>16 MiB Flash 可以全装一个程序吗？</summary>
-            <p>看分区表里单个应用分区的 Size。这次选的 <code>default_16MB.csv</code> 给 app0 和 app1 各分了 6.25 MiB，OTA 时每个分区都要能单独放下完整固件。</p>
+          <details id="d20261222-garbled">
+            <summary>为什么只有第一行 Hello 附近有乱码？</summary>
+            <p><strong>我看到的</strong>开头偶尔混着残缺的启动信息，后面的 Wi-Fi 信息和数字却能连续读出来。</p>
+            <p><strong>怎么排查</strong>先确认 <code>Serial.begin(115200)</code> 和 <code>monitor_speed = 115200</code> 一致。先开监视器，再按一次 RESET，比较能否完整收到开头几行。</p>
+            <p><strong>还没证实</strong>当时没有锁定根因。开头捕获不完整是一种可能，仅凭一次乱码还不能认定波特率错了。</p>
+          </details>
+        </section>
+        <section id="d20261222-flash">
+          <h3>读懂内存与分区</h3>
+          <p><strong>要解决的问题</strong>板上写着 N16R8，通用板配置又写着 8 MB。我需要分清运行时能用多少内存、固件能有多大，以及中文字库和历史数据放在哪里。</p>
+          <p><strong>我怎么核对</strong>N16R8 对应 16 MiB Flash 和 8 MiB PSRAM。我打开两张 16 MiB 的 CSV，对照每一行的名称、起点和长度，比较 app0、app1 和文件分区。</p>
+          <p><strong>读表结果</strong>SPIFFS 那张表给两个应用分区各分了 6.25 MiB，文件分区有 3.375 MiB。FAT 那张表给两个应用分区各分了 3 MiB，文件分区有 9.875 MiB。分区数相同，分给程序和文件的容量差很多。</p>
+          <details id="d20261222-ram">
+            <summary>PSRAM、RAM 和 Flash，计时数据该放在哪儿？</summary>
+            <p><strong>我的判断</strong>每秒加一的本次计时放在 RAM。做累计开机时长时，我还得知道以前一共开了多久，所以要在 Flash 留下一份总数。</p>
+            <p><strong>怎么区分</strong>片内 RAM 和扩展的 PSRAM 都用于运行时数据，断电后内容会丢失。Flash 可以断电保存固件、文件和少量配置。</p>
+            <p><strong>用到监控器上</strong>曲线最近 60 个采样点放在 RAM。字体和图片可放文件分区，小配置可交给 NVS。这次讨论了累计计时的设计，还没把它写进程序。</p>
+          </details>
+          <details id="d20261222-power">
+            <summary>随时可能拔电，是否只能每秒写 Flash？</summary>
+            <p><strong>我怎么想的</strong>能正常关机，就在关机前把本次时长加到总数里。可用户可能直接拔电，我一开始想每秒写 Flash，后来想到每分钟存一次，可以接受丢掉最近约一分钟的记录。</p>
+            <p><strong>方案取舍</strong>每次保存成功后，突然断电通常只损失最近约一分钟。写入次数会降低，但一次逻辑保存不一定等于一次物理擦除。</p>
+            <p><strong>讨论过的硬件方案</strong>用掉电检测提前通知主控，再用储能电容争取写入时间。按假设的 30 mA、100 ms 和 0.3 V 压降，<code>C = I × t / ΔV = 0.01 F</code>。这是理想估算，实际电流、稳压余量和写入耗时都没上板验证。</p>
+          </details>
+          <details id="d20261222-bounds">
+            <summary>0xFF0000 后面的 Flash 空间去哪了？</summary>
+            <p><strong>我的理解</strong>我已经知道 Offset 是起点、Size 是大小，但看到最后一行的 Offset，就误以为后面还有一段没用上。</p>
+            <p><strong>把最后一行算完</strong>coredump 从 <code>0xFF0000</code> 开始，长度是 <code>0x10000</code>。两者相加得到 <code>0x1000000</code>，正好是 16 MiB 的结束边界，最后一个有效字节是 <code>0xFFFFFF</code>。</p>
+          </details>
+          <details id="d20261222-ota">
+            <summary>两个 APP 怎么切换？otadata 记录什么？</summary>
+            <p><strong>我的判断</strong>如果直接覆盖正在用的程序，写到一半断电可能就启动不了。我想到让 app0 继续运行，把新固件写到 app1，再通过一类标志选择新程序。</p>
+            <p><strong>需要修正的地方</strong>更新程序写完并校验新固件后，会更新 otadata 中的启动选择。设备重启时，引导程序据此选择应用分区。原来设想的无缝切换，实际有一次重启。</p>
+          </details>
+          <details id="d20261222-fat">
+            <summary>FAT 和 SPIFFS 都是文件系统吗？字库能放 NVS 吗？</summary>
+            <p><strong>我原来的理解</strong>我把文件系统想成记录文件位置的索引，所以准备把固定字库和图像放进 NVS，把实时曲线放在 RAM。</p>
+            <p><strong>怎样分工</strong>FAT 和 SPIFFS 都是文件系统，文件区中既有管理信息，也有文件内容。可以保存和更新文件。NVS 适合少量键值配置，独立字库和图片通常更适合文件区。</p>
+            <p><strong>选表时看什么</strong>先让每个 OTA 应用分区都装得下完整固件并有升级余量，再按字库和图片大小分配文件区。这次只做了读表比较，没有实施 OTA。</p>
+          </details>
+        </section>
+        <section id="d20261222-pio">
+          <h3>配置工程与烧录</h3>
+          <p><strong>我想做什么</strong>继续用 VS Code，自己写代码、编译和烧录。选用 PlatformIO 的 <code>esp32-s3-devkitc-1</code> 板型和 Arduino 框架，程序入口在 <code>src/main.cpp</code>。</p>
+          <p><strong>怎么配</strong>工程参数写进 <code>platformio.ini</code>，在当前环境下覆盖 Flash 容量和分区表。这样不用修改本机共享的开发板 JSON。</p>
+          <p class="snippet"><strong>工程配置</strong><code>board_upload.flash_size = 16MB</code><br><code>board_build.partitions = default_16MB.csv</code><br><code>monitor_speed = 115200</code></p>
+          <p><strong>如何验收</strong>构建通过后把固件写到板上，打开监视器，按 RESET 后看到 Hello。编译、写入和阅读输出是三件事，可以分开定位问题。</p>
+          <details id="d20261222-maxsize">
+            <summary>已经设置 16 MB，还要填 maximum_size 吗？</summary>
+            <p><strong>我卡在这里</strong>既然已经告诉工程 Flash 有 16 MB，为什么还有 <code>board_upload.maximum_size</code>？我曾把两个选项都填成整片容量。</p>
+            <p><strong>怎么处理</strong><code>flash_size</code> 描述容量，分区表决定各段空间。<code>maximum_size</code> 用于构建时的大小检查，手动改大也不会扩大 app0。这里让工具按分区表处理，不再手填整片的字节数。</p>
+            <p><strong>怎么验证</strong>看构建输出中的程序空间上限，再和当前表里单个 APP 的 <code>0x640000</code> 字节核对。</p>
+          </details>
+          <details id="d20261222-speed">
+            <summary>为什么烧录速度写 upload_speed？编译慢也能调吗？</summary>
+            <p><strong>我的疑问</strong>之前用 <code>board_upload.flash_size</code> 覆盖板型参数，我以为烧录速度也该照这个格式写。</p>
+            <p><strong>分清三个阶段</strong><code>upload_speed</code> 是 PlatformIO 专门给上传工具的波特率选项，<code>monitor_speed</code> 只管串口监视器。烧录速度调高能否稳定还要看转接芯片和线材。</p>
+            <p><strong>如果慢在编译</strong>看终端时间花在 Compiling 还是 Writing。第一次编译要构建框架和库，后面保留构建缓存做增量编译。改上传速度不会缩短编译时间。</p>
+          </details>
+          <details id="d20261222-upload">
+            <summary>烧录到一半能改代码，再点一次上传吗？</summary>
+            <p><strong>当时的场景</strong>我刚点了上传就想继续改代码，担心这轮写进去的内容会跟着变。</p>
+            <p><strong>怎么操作</strong>进入写入阶段后，工具发送的是已经生成的固件，继续编辑源文件不会改掉这份固件。等当前任务结束，保存新代码再点一次上传，避免两个任务争用同一个串口。</p>
+          </details>
+          <details id="d20261222-editor">
+            <summary>能只关这个项目的 AI 预测，保留函数列表吗？</summary>
+            <p><strong>我的取舍</strong>我想亲手写判断和循环，整行预测会让我直接按 Tab。但输入 <code>Serial.</code> 后，我还需要成员列表来了解有哪些函数。</p>
+            <p><strong>工程内设置</strong>把下面两项合并到当前工程的 <code>.vscode/settings.json</code>。前一项关闭行内补全，后一项保留输入触发字符时的候选列表。不要覆盖已有的其他设置。</p>
+            <p class="snippet"><strong>设置示例</strong><code>"editor.inlineSuggest.enabled": false,</code><br><code>"editor.suggestOnTriggerCharacters": true</code></p>
+          </details>
+        </section>
+        <section id="d20261222-counter">
+          <h3>让变量跨循环保留</h3>
+          <p><strong>练习目标</strong>上电时从 0 开始，之后每秒加一并输出。这个小练习后来直接用在只打印一次的联网标志和保存上次刷新时间上。</p>
+          <p><strong>我最初的写法</strong>在 <code>setup()</code> 里写了 <code>int a = 0;</code>，到了 <code>loop()</code> 又写了 <code>int a;</code>。同一个名字在两个函数里分别定义，会得到两个独立的变量。</p>
+          <p><strong>可复查的写法</strong>只在循环里用时，把下面三行放进 <code>loop()</code>。期望串口每秒依次输出 1、2、3。<code>delay(1000)</code> 的单位是毫秒。</p>
+          <p class="snippet"><strong>计数示例</strong><code>static int a = 0;</code><br><code>Serial.println(++a);</code><br><code>delay(1000);</code></p>
+          <details id="d20261222-scope">
+            <summary>全局变量和 static 局部变量，我该选哪个？</summary>
+            <p><strong>我的判断</strong>如果测速函数和屏幕函数都要读取同一个值，我倾向于全局变量，两个地方都能访问。单看是否记得上一轮的值，两种方法确实很像。</p>
+            <p><strong>决定依据</strong>先问谁需要访问它。只有 <code>loop()</code> 自己需要的打印标志，可以用静态局部变量。多个函数共享的采样值可以作为参数传给绘图函数，也可以集中保存在共享状态里。</p>
+          </details>
+          <details id="d20261222-increment">
+            <summary>在两个函数里各写一个 a，再用 a = a++ 可以吗？</summary>
+            <p><strong>从代码复盘</strong><code>loop()</code> 里的普通局部变量既拿不到 <code>setup()</code> 中的值，也不会自动保留上一轮的结果。未赋值就读取它也不可靠。</p>
+            <p><strong>写法</strong>让同一个变量跨轮次保留，然后单独写 <code>++a;</code>。后置自增表达式会产生旧值，再把它赋回原变量有问题。直接自增最清楚。</p>
+          </details>
+          <details id="d20261222-print">
+            <summary>print、println 和 printf 怎么把内容打在同一行？</summary>
+            <p><strong>我想要的效果</strong>标签和数值出现在同一行，下一条数据再换行。我想到 C 语言里可以用占位符把它们写在一起。</p>
+            <p><strong>两种写法</strong>先 <code>Serial.print("RSSI = ");</code> 再 <code>Serial.println(rssi);</code>，最后才换行。格式化时也可以写成下面这一行，换行符由自己指定。</p>
+            <p class="snippet"><strong>格式化示例</strong><code>Serial.printf("RSSI = %d dBm\n", int(rssi));</code></p>
           </details>
         </section>
         <section id="d20261222-wifi">
-          <h3>连接 Wi-Fi</h3>
-          <p>在 <code>setup()</code> 发起连接，在 <code>loop()</code> 检查状态。接入 2.4 GHz 网络后，串口打印一次 IP 和 MAC，随后持续输出 RSSI。</p>
+          <h3>连接并观察 Wi-Fi</h3>
+          <p><strong>我的目标</strong>让设备接入 2.4 GHz Wi-Fi，每次连上时打印一组 IP 和 MAC，联网期间每秒读取 RSSI。这样既能认出这台设备，也能看到信号变化。</p>
+          <p><strong>我怎么做</strong>在 <code>setup()</code> 中执行一次 <code>WiFi.begin(ssid, password)</code>。在 <code>loop()</code> 读取 <code>WiFi.status()</code>，连上再输出地址，信号采样放在一次性打印判断的外面。</p>
+          <p><strong>实际观察</strong>关掉热点后，串口从 3 变成了 6。热点重新开启时，板子恢复到 3，又能读到 RSSI。这验证了 Wi-Fi 连接的变化，能否访问互联网还要另外测。</p>
+          <details id="d20261222-router">
+            <summary>用能查看后台的 2.4 GHz 路由器，数据更好验证吗？</summary>
+            <p><strong>我的判断</strong>我能进其中一台路由器的后台，看到它分配的地址和信号，因此想用它对照串口，确认自己读到的值是否可信。</p>
+            <p><strong>怎么对照</strong>让 ESP32-S3 连到这台路由器的 2.4 GHz 网络。用设备 MAC 在后台找到它，核对分配的 IP。另一台兼容的路由器也能用，只是核对起来不够方便。</p>
+            <p><strong>为什么信号可能不同</strong>板子测的是自己接收到的路由器信号，后台可能显示路由器接收到的板子信号。方向和取样时刻不同，两边的 dBm 不必完全相同。</p>
+          </details>
+          <details id="d20261222-begin">
+            <summary>首次连接放 setup 还是 loop？先等两秒行吗？</summary>
+            <p><strong>我怎么想的</strong>我先想到只在 <code>setup()</code> 连接一次，后来觉得紧跟着判断太早，打算加一两秒延时，或者在循环里不断检查。</p>
+            <p><strong>怎么处理</strong>发起连接和确认结果分开写。<code>begin()</code> 调一次，在循环里反复检查状态。连接耗时会变，固定等两秒不能保证已经拿到 IP，频繁重新发起连接也可能打断上一次尝试。</p>
+          </details>
           <details id="d20261222-flag">
-            <summary>怎样让 IP 和 MAC 只打印一次？</summary>
-            <p>用 <code>static bool infoPrinted = false;</code> 记住是否打印过。首次连上后打印并置为 true，掉线时改回 false，下次连上就能再打印一次。</p>
+            <summary>在 loop 里怎么让 IP 和 MAC 只打印一次？</summary>
+            <p><strong>我的思路</strong>循环要一直读 RSSI，但 IP 和 MAC 在本次连接中只需要打印一次。我用一个 flag 记住是否打印过。</p>
+            <p><strong>实际写法</strong>把 <code>static bool infoPrinted = false;</code> 放进循环。已连接且还没打印时，输出地址并置为 true。掉线后重置为 false，下次连上就再打印一次。</p>
+            <p><strong>检查位置</strong>RSSI 放在已连接分支内、一次性判断外。这样串口能持续显示新的测量值。</p>
           </details>
           <details id="d20261222-status">
-            <summary>关掉 Wi-Fi 后，3 变成 6 是什么意思？</summary>
-            <p>这次串口读到的 <code>3</code> 是已连接，<code>6</code> 是已断开。只想判断能否读取信号时，用 <code>WL_CONNECTED</code> 判断，其他状态交给一个 else 处理。</p>
+            <summary>扫描完成、连接失败、丢失、已断开，怎么区分？</summary>
+            <p><strong>我不理解的地方</strong>把热点关掉，既可以说连接丢了，也可以说已经断开了。为何代码中还有好几个名字不同的状态？</p>
+            <p><strong>怎么读枚举</strong><code>WiFi.status()</code> 每次返回一个当前状态。连接尝试没成功可能报 <code>WL_CONNECT_FAILED</code>，原链路超时可能报 <code>WL_CONNECTION_LOST</code>，处于断开状态可能报 <code>WL_DISCONNECTED</code>。具体映射取决于库版本和断线原因。</p>
+            <p><strong>对照实测</strong>这次关热点后读到 6，表示已断开。<code>Connecting</code> 是我自己打印的字，不能凭它断定系统正在重试。每秒读一次也可能漏掉中间状态。</p>
+            <p><strong>扫描单独看</strong>主动扫描附近热点时，异步扫描可用 <code>WiFi.scanComplete()</code> 查结果。枚举里有 <code>WL_SCAN_COMPLETED</code>，不代表每次普通连接都会读到 2。</p>
           </details>
           <details id="d20261222-auto">
-            <summary>没写重连代码，怎么自己连回来了？</summary>
-            <p>Wi-Fi 库在部分断线情况下会自动重试。练习自己控制重连时，用 <code>WiFi.setAutoReconnect(false)</code> 关掉自动重连，方便观察每次尝试。</p>
+            <summary>明明没写重连，打开热点为什么自己连上了？</summary>
+            <p><strong>我观察到的</strong>循环只做状态判断，重新打开热点后却恢复了连接。这让我怀疑库本身也在尝试重连。</p>
+            <p><strong>怎么验证</strong>Arduino-ESP32 在某些掉线情况下会自动重试。可以用 <code>WiFi.getAutoReconnect()</code> 查看设置。练习自己控制重连时，在首次连接前关闭自动重连，再观察自己的重试日志。</p>
+            <p class="snippet"><strong>练习用的配置</strong><code>WiFi.setAutoReconnect(false);</code></p>
+          </details>
+          <details id="d20261222-freeze">
+            <summary>关热点后，连 Loop running 都不打印了？</summary>
+            <p><strong>我怎么判断</strong>这行日志放在联网判断外面，理论上断网时也该出现。后来我又看到它和状态 6 连续输出，所以怀疑监视器停止刷新。</p>
+            <p><strong>下次怎么查</strong>把递增计数或 <code>millis()</code> 放到网络判断之外，先检查终端是否滚到最新行，再看恢复后时间有没有连续增长。若从头计时，还要检查是否发生过复位。</p>
+            <p><strong>还没证实</strong>添加一条打印后恢复输出，只能说明后来程序又能运行。没有足够证据确定当时是监视器、复位还是程序阻塞。</p>
           </details>
         </section>
         <section id="d20261222-millis">
-          <h3>定时刷新与重连</h3>
-          <p>用 <code>millis()</code> 做两项定时任务。每秒更新一次显示，断线时每隔 5 秒尝试重连，恢复后继续刷新信号。</p>
+          <h3>定时刷新与断线重连</h3>
+          <p><strong>遇到的限制</strong>显示要每秒刷新，掉线后打算每 5 秒重试。如果每次打印都把同一个计时起点往后挪，第二个任务永远等不到 5 秒。</p>
+          <p><strong>我实际怎么写</strong>分别保存上次打印和上次重连的时间。截图里 5 秒判断放在 1 秒任务的断网分支内，已经能重连，检查重连的时机也跟着显示节奏走。</p>
+          <p><strong>下一次整理代码时</strong>一轮循环只取一次 <code>now = millis()</code>，让两个条件并列判断。刷新时只改 <code>lastPrint</code>，真正尝试重连时才改 <code>lastRetry</code>。这样调整刷新频率不会改变重连检查频率。</p>
           <details id="d20261222-delay">
-            <summary>millis() 和 delay() 有什么区别？</summary>
-            <p><code>delay(1000)</code> 会让当前任务等一秒。<code>millis()</code> 只读出启动以来的毫秒数，两次检查之间，循环还能处理其他事情。</p>
+            <summary>delay 会阻塞，非得用硬件定时器吗？</summary>
+            <p><strong>我的想法</strong>我知道延时期间不能接着执行后面的代码，所以想用定时器来同时做别的事。</p>
+            <p><strong>更直接的办法</strong><code>delay(1000)</code> 让当前任务等一秒。<code>millis()</code> 只是读启动以来的毫秒计数，没到时间就继续执行其他代码。这个秒级任务用轮询时间差就够了。</p>
           </details>
           <details id="d20261222-timers">
-            <summary>每秒更新时间，怎么等到第 5 秒？</summary>
-            <p>两个任务共用当前时间，各自保存上次执行时间。刷新只更新 <code>lastPrint</code>，重连只更新 <code>lastRetry</code>。到期用大于等于判断，避免错过某一毫秒。</p>
+            <summary>每秒重置一次时间，怎么可能等到第 5 秒？</summary>
+            <p><strong>我原来怎么推的</strong>如果只有一个上次时间，每过 1 秒就把它更新，差值就到不了 5000。我一度觉得应该只在最长的任务执行后才更新时间。</p>
+            <p><strong>关键区别</strong>冲突来自共用同一个起点。假设持续掉线，两项任务都从第 0 秒开始计时。第 1 到第 4 秒只更新打印时间，上次重连仍是 0。第 5 秒两个条件都能满足。</p>
+            <p class="snippet"><strong>整理后的判断</strong><code>if (now - lastPrint &gt;= 1000) { lastPrint = now; refresh(); }</code><br><code>if (!connected &amp;&amp; now - lastRetry &gt;= 5000) { lastRetry = now; WiFi.reconnect(); }</code></p>
+            <p><strong>读代码时注意</strong>这里的 <code>refresh()</code> 代表已有的刷新代码。两个时间戳都要跨轮次保留。如果希望掉线满 5 秒才第一次重试，就在刚检测到掉线时记录起点。</p>
+          </details>
+          <details id="d20261222-else">
+            <summary>只判断已连接，其余直接用 else 行不行？</summary>
+            <p><strong>我的思路</strong>信号监控这一步，只需知道现在能否读取信号。我想把一个个判断失败原因的 else if 合成一个 else。</p>
+            <p><strong>怎么取舍</strong>显示和重试可以统一处理未连接状态，提示文字写成「未连接」。排查原因时，再输出状态码或断线事件。</p>
+            <p><strong>日志放哪儿</strong><code>try to reconnect</code> 和实际的 <code>WiFi.reconnect()</code> 放在同一个 5 秒判断里，否则看起来每秒都在重新连接。</p>
           </details>
         </section>
         <section id="d20261222-i2c">
-          <h3>扫描 I²C 地址</h3>
-          <p>用 <code>Wire.begin(8, 9, 100000)</code> 初始化总线。把扫描封装成函数，在 <code>0x08</code> 到 <code>0x77</code> 中找到第一个应答地址，串口输出了 60。</p>
-          <details id="d20261222-address">
-            <summary>60、0x3C 和 0x78 是同一个地址吗？</summary>
-            <p>十进制 60 就是十六进制 <code>0x3C</code>，这是传给 Wire 的 7 位地址。把它左移一位，最低位补上写方向的 0，就得到线上发送的 <code>0x78</code>。</p>
-          </details>
+          <h3>用 I²C 探测屏幕</h3>
+          <p><strong>实验起点</strong>以前在 C51 上手写 I²C 时，我怀疑延时不准影响了边沿判断。这次先用 <code>Wire</code> 驱动硬件总线，把能否收到应答和 OLED 显示分开验证。</p>
+          <p><strong>接线与初始化</strong>按模块丝印接好电源和地，SDA 接 GPIO8，SCL 接 GPIO9。用 <code>Wire.begin(8, 9, 100000)</code> 设置引脚和 100 kHz 时钟。</p>
+          <p><strong>实际观察</strong>探测未接设备的地址时，<code>endTransmission()</code> 返回 2。接好屏幕后，扫描程序找到应答并输出 60。前一个数是状态码，后一个数是地址。</p>
           <details id="d20261222-ack">
-            <summary>扫描时返回 2，接上屏后返回 0？</summary>
-            <p>这次探测只发送地址。<code>Wire.endTransmission()</code> 返回 2 表示地址没有得到应答，返回 0 表示传输成功。扫描函数找到设备后返回的是地址。</p>
+            <summary>以前手写 I²C，现在用 Wire，底层发生了什么？</summary>
+            <p><strong>我的疑问</strong>以前要自己控制 SDA 和 SCL 的时序。现在已经能发出探测请求了，没接设备时没有应答也符合预期。我还想弄明白库在底层做了什么。</p>
+            <p><strong>跟一笔传输</strong><code>beginTransmission(addr)</code> 选定目标，探测时不写数据，直接用 <code>endTransmission()</code> 发起这次传输。总线上先出现起始条件，再发 7 位地址和读写位。</p>
+            <p><strong>看第九个时钟</strong>发送方释放 SDA，接收方拉低表示 ACK。本次探测返回 0 表示成功，返回 2 表示地址没有应答。单看一次未应答，不能断定屏幕坏了。</p>
+          </details>
+          <details id="d20261222-pins">
+            <summary>SDA 和 SCL 一定要用 8 和 9 吗？能换 1、2、3、4 吗？</summary>
+            <p><strong>我想确认</strong>代码里填了 8 和 9，我不确定这是板子的固定接法，还是自己选择的 GPIO 编号。</p>
+            <p><strong>选脚方法</strong>ESP32-S3 可以把 I²C 信号映射到合适的 GPIO。先查板子原理图，选能输入输出、已引出且没有被其他功能占用的两脚，再让接线和代码一致。</p>
+            <p><strong>这块板的注意点</strong>GPIO3 是启动配置脚，初次换脚建议避开。也要检查上拉和电平是否合适，不能只按数字连续就选一对。</p>
+          </details>
+          <details id="d20261222-clock">
+            <summary>为什么是 100 kHz？可以填别的值吗？</summary>
+            <p><strong>我的疑问</strong><code>100000</code> 看起来像固定值，我想知道换一块模块后该去哪里查。</p>
+            <p><strong>怎么选</strong>第三个参数单位是 Hz。100 kHz 是常用的标准模式速率。提速前要查控制器和同一总线上所有器件的手册，并考虑上拉电阻与线路电容造成的上升时间。这次先用 100 kHz 验证通信。</p>
+          </details>
+          <details id="d20261222-address">
+            <summary>设备地址从哪里来？为什么屏幕扫描出来是 60？</summary>
+            <p><strong>我的困惑</strong>我想知道设备地址是怎么算出来的。扫描后串口打印了 60，后来我又拍了屏幕背面的地址选择标记。</p>
+            <p><strong>对照起来看</strong>地址由器件设计和地址选择引脚或焊盘决定，可以查手册，再扫描验证。十进制 60 就是七位地址 <code>0x3C</code>。把地址左移一位、最低位补写方向的 0，得到写地址字节 <code>0x78</code>。</p>
+            <p><strong>传给谁</strong>给 <code>Wire.beginTransmission()</code> 传 <code>0x3C</code>。如果要手动调用 U8g2 的 <code>setI2CAddress()</code>，这个接口要求使用左移一位后的值。</p>
+          </details>
+        </section>
+        <section id="d20261222-scanner">
+          <h3>把寻址写成函数</h3>
+          <p><strong>为什么拆出来</strong>扫描只用来确认屏幕地址。我想把它保留下来，以后需要就调用，不用在主循环里反复删代码、贴代码。</p>
+          <p><strong>我怎么改的</strong>最初用 address 保存结果，再用 flag 控制是否继续扫描。后来在应答处加了 break，最后写成 <code>findI2CAddress()</code>，直接返回第一个应答地址。</p>
+          <p><strong>函数约定</strong>不传参就扫 <code>0x08</code> 至 <code>0x77</code>，传参可以缩小范围。起点比终点大或越过扫描范围就报错并返回 0。扫描结束仍没应答也返回 0，调用方不能把 0 当成找到设备。</p>
+          <details id="d20261222-width">
+            <summary>uint8_t 和 uint16_t 分别能放多大的地址？</summary>
+            <p><strong>我在选类型</strong>声明 address 时，我只知道地址写成十六进制，不确定该用 8 位还是 16 位。</p>
+            <p><strong>怎么判断</strong><code>uint8_t</code> 是 1 字节，范围 <code>0x00</code> 到 <code>0xFF</code>。<code>uint16_t</code> 是 2 字节，范围 <code>0x0000</code> 到 <code>0xFFFF</code>。普通 7 位 I²C 地址放进 8 位无符号整数就够了。</p>
+          </details>
+          <details id="d20261222-range">
+            <summary>既然能写 0x000 到 0xFFF，为什么要限范围？</summary>
+            <p><strong>我原来的判断</strong>起点大于终点肯定错。但我一开始觉得，理论上从 0x00 到 0xFFF 都能用，所以不想限制扫描的起点。</p>
+            <p><strong>分清两件事</strong><code>0xFFF</code> 需要 12 位，已经超出 uint8_t。普通 7 位 I²C 只有 <code>0x00</code> 至 <code>0x7F</code>，两端还有保留用途。这个扫描器只查常规的 <code>0x08</code> 至 <code>0x77</code>。</p>
+            <p><strong>参数边界</strong>参数是 uint8_t 时，过大的数进入函数前就可能被截断。若要接收外部任意数值并报错，先用更宽的类型检查范围，再转成地址。</p>
+          </details>
+          <details id="d20261222-first">
+            <summary>找到应答后，怎么保留第一个地址？</summary>
+            <p><strong>我做过的改动</strong>最初扫到设备就更新 address 和 flag，但 for 循环还会继续向后找。后来加了 <code>break</code>，找到了就结束循环。</p>
+            <p><strong>封装后更简单</strong>命中时 <code>return i;</code> 直接结束函数。循环全部结束才 <code>return 0;</code>。这样也避免没找到设备时把初始值 0x08 当成结果。</p>
           </details>
           <details id="d20261222-defaults">
-            <summary>写了默认参数，为什么空着调用还报错？</summary>
-            <p>调用处要先能看到带默认值的声明。把它写在 <code>loop()</code> 前面，后面的定义就不再写默认值。</p>
-            <p><code>uint8_t findI2CAddress(uint8_t start = 0x08, uint8_t end = 0x77);</code></p>
+            <summary>默认起止地址写好了，为什么不能空着调用？</summary>
+            <p><strong>我的目标</strong>平时直接写 <code>findI2CAddress()</code>，需要时再传两个地址。C++ 支持默认参数，可是调用处出现了红线。</p>
+            <p><strong>怎么检查</strong>调用前要让编译器看到带默认值的声明。把声明放在 <code>loop()</code> 前面，下面的函数定义只写参数类型和名字，避免重复写默认值。</p>
+            <p class="snippet"><strong>声明示例</strong><code>uint8_t findI2CAddress(uint8_t start = 0x08, uint8_t end = 0x77);</code></p>
           </details>
         </section>
         <section id="d20261222-oled">
-          <h3>点亮 OLED 屏幕</h3>
-          <p>先用 U8g2 在 128 × 64 的屏幕上画出矩形，再用 <code>setCursor()</code> 定位。现在上方能显示 IP 和实时 RSSI，下方留给曲线。</p>
+          <h3>点亮屏幕并刷新画面</h3>
+          <p><strong>我想验证什么</strong>扫出地址只说明总线上有设备应答。我还需要确认库能正确初始化这块屏，并把自己画的图形传到屏幕上。</p>
+          <p><strong>我怎么做</strong>在工程里加入 U8g2，初始化 I²C 和 OLED。先清空缓冲区，用 <code>drawFrame(0, 36, 128, 28)</code> 在下半屏画边框，最后用 <code>sendBuffer()</code> 把这一帧送出去。</p>
+          <p><strong>显示结果</strong>屏幕成功显示了矩形。边框从 y = 36 到 y = 63，后续图线可以画在里面，上方两行留给 IP 和信号强度。</p>
+          <details id="d20261222-library">
+            <summary>装了库，为什么还要在 ini 里配？为什么选 U8g2？</summary>
+            <p><strong>我的困惑</strong>我已经安装了库，还不清楚写进工程配置有什么作用，也不知道画矩形为什么要依赖这个库。</p>
+            <p><strong>分开看</strong><code>platformio.ini</code> 里的 <code>lib_deps</code> 记录项目依赖，换环境构建时 PlatformIO 能按清单准备库。源文件中的 <code>#include &lt;U8g2lib.h&gt;</code> 则让编译器看到这些类和函数的声明。</p>
+            <p><strong>这次用它做什么</strong>U8g2 提供了屏幕初始化、像素缓冲、字体和绘图接口，正好可以先验证文字、矩形和曲线。</p>
+          </details>
+          <details id="d20261222-driver">
+            <summary>以后自己写 OLED 驱动，需要看哪份手册？</summary>
+            <p><strong>我的计划</strong>先用库把屏幕跑通，之后再尝试自己写驱动。我想知道需要参考哪些底层资料。</p>
+            <p><strong>从已经跑通的功能倒推</strong>先根据模块资料核对控制器型号、电源和接线，再查控制器手册里的初始化命令、寻址方式、显存布局以及命令和数据的区分。I²C 手册只能解释字节怎样传输。</p>
+            <p><strong>目前的边界</strong>这次用 U8g2 画出了矩形。能扫到 <code>0x3C</code> 只说明该地址有应答，不能单凭地址确定芯片型号。手写驱动尚未做。</p>
+          </details>
+          <details id="d20261222-wire">
+            <summary>Wire 和 OLED 谁先初始化？一块屏也要寻址吗？</summary>
+            <p><strong>我当时的推理</strong>屏幕依赖底层总线，所以我判断先让总线工作，再给屏幕发初始化命令。但显示代码里看不见地址，我又怀疑只有一台设备就不用寻址了。</p>
+            <p><strong>怎么理解</strong>这里用的是 I²C。先用 <code>Wire.begin(8, 9, 100000)</code> 明确总线参数，再调用 <code>oled.begin()</code> 是这次的做法。有些库会在内部初始化总线，关键是第一次通信前总线已可用。</p>
+            <p><strong>地址在哪里</strong>即使只接一块屏，每次发起新传输仍要带地址。库封装了这一步。若默认地址不符，在初始化屏幕前按 U8g2 的接口约定设置地址。</p>
+          </details>
           <details id="d20261222-buffer">
-            <summary>每次清屏，IP 也要重画吗？</summary>
-            <p>每次 <code>clearBuffer()</code> 都会清空上一帧，IP 也要重新画。只打印一次的标志留给串口，屏幕每帧画完所有内容后再调用一次 <code>sendBuffer()</code>。</p>
+            <summary>每秒清空、定位、绘制，最后统一发送，这样对吗？</summary>
+            <p><strong>我的设计</strong>每秒开始时先清上一帧。联网就画 IP 和 RSSI，断线就画断开提示，到了重试时刻再画重连提示。两条路径都画完后，只发一次缓冲区。</p>
+            <p><strong>代码里要调整的地方</strong>这个顺序适合目前的整帧缓冲模式。<code>clearBuffer()</code> 清的是 RAM 里的下一帧，所以仍要显示的内容每帧都得重画。串口只打印一次的 flag 不能限制 IP 的绘制。</p>
+            <p><strong>重连提示怎么保留</strong>如果只在触发重连的那一帧绘制提示，下一秒清空后它就不会继续显示。想持续显示，可以保存重连状态，每一帧按状态绘制。</p>
+          </details>
+        </section>
+        <section id="d20261222-display">
+          <h3>把网络数据排到屏幕上</h3>
+          <p><strong>我想看到什么</strong>第一行显示当前 IP，第二行显示带 dBm 单位的 RSSI。串口保留调试信息，屏幕留出下方空间画图。</p>
+          <p><strong>我怎么写</strong>每轮只采集一次信号值。IP 用 <code>oled.print(WiFi.localIP())</code> 直接输出，RSSI 用格式化输出把标签、数值和单位放在一起。</p>
+          <p><strong>布局复盘</strong>两行文字的光标放在 <code>(0, 16)</code> 和 <code>(0, 32)</code>，下方从 y = 36 开始画边框。看懂函数返回的类型，就知道什么时候能直接 print、什么时候需要先转成字符串。</p>
+          <details id="d20261222-cursor">
+            <summary>OLED 有 println 吗？换行后光标会去哪儿？</summary>
+            <p><strong>我的想法</strong>我习惯在串口里用 <code>println()</code> 换行，想在 OLED 上也写完第一行就自动移到第二行。</p>
+            <p><strong>实际用法</strong>这个 U8g2 图形对象能调用 Arduino 的打印接口，但换行字符不会自动把下一行排到想要的像素位置。用 <code>setCursor(x, y)</code> 逐行定位。默认字体定位通常以文字基线为准。</p>
+            <p><strong>放在项目里</strong>先 <code>oled.setCursor(0, 16);</code> 画 IP，再 <code>oled.setCursor(0, 32);</code> 画 RSSI。换大字体时也要重新看两行间距。</p>
+          </details>
+          <details id="d20261222-types">
+            <summary>MAC 返回 char 吗？IP、MAC、RSSI 各用什么占位符？</summary>
+            <p><strong>我的疑问</strong>MAC 看上去是一长串字符，我不确定返回的是一个 char、一段字符串，还是某个对象。我也想知道以后怎么自己查。</p>
+            <p><strong>查类型的方法</strong>在 VS Code 悬停到函数名或按 F12，读函数名前的返回类型。注意看参数相同的重载。例如无参数的 <code>WiFi.macAddress()</code> 返回 String，接收缓冲区的版本有不同签名。</p>
+            <p><strong>这三个值怎么写</strong>IP 是 IPAddress。MAC 是 String，可把 <code>WiFi.macAddress().c_str()</code> 交给 <code>%s</code>。RSSI 是有符号整数，转成 int 后可用 <code>%d</code>，无需自己拼接字符串。</p>
+            <p class="snippet"><strong>格式化示例</strong><code>oled.printf("RSSI = %d dBm", int(wifiRSSI));</code></p>
           </details>
           <details id="d20261222-format">
-            <summary>print 能直接显示 IP，printf 怎么写？</summary>
-            <p><code>print</code> 能调用 IPAddress 自己的输出方法。<code>%s</code> 需要字符指针，先把地址转成字符串再取指针。</p>
-            <p><code>oled.printf("%s", WiFi.localIP().toString().c_str());</code></p>
-          </details>
-          <details id="d20261222-cursor">
-            <summary>用 println 就能移到下一行吗？</summary>
-            <p>在这个 U8g2 图形缓冲区里，换行符不会替你排好下一行。用 <code>setCursor(0, 16)</code> 和 <code>setCursor(0, 32)</code> 分别指定两行文字的位置。</p>
+            <summary>print 能直接接收 IP，为什么 printf 要多转两次？</summary>
+            <p><strong>我的观察</strong><code>oled.print(WiFi.localIP())</code> 已经能输出完整地址。改成带占位符时，却要先 <code>toString()</code> 再 <code>c_str()</code>，我想弄清每一步分别做什么。</p>
+            <p><strong>两个接口的差别</strong><code>print</code> 有处理可打印对象的重载，IPAddress 知道怎样输出自己。<code>printf</code> 的 <code>%s</code> 只按以空字符结尾的字符序列读取参数。<code>toString()</code> 生成 String，<code>c_str()</code> 再取出它的字符指针。</p>
+            <p class="snippet"><strong>格式化示例</strong><code>oled.printf("%s", WiFi.localIP().toString().c_str());</code></p>
+            <p><strong>以后遇到别的类</strong>并非每个类都有 <code>toString()</code>。先看目标函数接收什么类型，再看这个类提供了哪些输出或转换接口。</p>
           </details>
         </section>
-        <section id="d20261222-curve">
+        <section id="d20261222-curve" data-alias="d20261222-curve-flat">
           <h3>绘制实时曲线</h3>
-          <p>从一个上下跳动的点，画到了 60 个采样点的滚动曲线。每秒把旧数据向右移一格，把最新 RSSI 放在 <code>historyRSSI[0]</code>，从左往右连接相邻点。</p>
+          <p><strong>我做到了哪一步</strong>先把每秒读到的 RSSI 映射到一个上下跳动的点，再把 60 个采样值按时间排开，屏幕已经能画出滚动曲线。我想要的方向是新点从左边进入，旧点向右移动。</p>
+          <p><strong>数据怎样流动</strong>每次从数组末端向前复制，把旧值右移一格，最后把本次采样写到 <code>historyRSSI[0]</code>。画图时从下标 0 向后读，越靠右的数据越旧。</p>
+          <p><strong>代码复盘</strong>每个点都要读 <code>historyRSSI[i]</code>，如果一直用当前的 <code>wifiRSSI</code>，所有点会一样高。第一个有效点只记位置，从第二个点起再连线，就不会多出一条通向屏幕原点的线。</p>
           <details id="d20261222-map">
-            <summary>信号越强，为什么 y 值越小？</summary>
-            <p>−10 dBm 比 −40 dBm 强，屏幕原点在左上角。把强信号映射到上方的 38，弱信号映射到下方的 62。</p>
-            <p><code>int y = map(constrain(rssi, -40, -10), -40, -10, 62, 38);</code></p>
-          </details>
-          <details id="d20261222-curve-flat">
-            <summary>为什么画成了水平线？</summary>
-            <p>循环里每次都读当前的 <code>wifiRSSI</code>，所有点就会一样高。改成读 <code>historyRSSI[i]</code>，每个点才对应它自己的采样时刻。</p>
+            <summary>−90 和 −10，哪一个应该画在上面？</summary>
+            <p><strong>我最初的判断</strong>我知道屏幕越靠上，y 值越小，所以把我认为最强的 −90 放在上面，把 −10 放在下面。坐标方向想对了，问题出在两个负数的强弱关系。</p>
+            <p><strong>纠正后再算</strong>−10 dBm 比 −90 dBm 强。后来的代码里，显示范围改为 −40 至 −10。让弱端 −40 对应下方 y = 62，强端 −10 对应上方 y = 38。</p>
+            <p class="snippet"><strong>映射示例</strong><code>int v = constrain(historyRSSI[i], -40, -10);</code><br><code>int y = map(v, -40, -10, 62, 38);</code></p>
+            <p><strong>检查中间点</strong>输入 −25 时得到 y = 50，刚好在 38 和 62 的中间。超出范围的值先限制到两端，避免画出边框。</p>
           </details>
           <details id="d20261222-empty">
-            <summary>没采满 60 个点，用 break 还是 continue？</summary>
-            <p>新点在左，未采集的 0 全在数组尾部时，遇到第一个 0 就可以 <code>break</code>。第一个有效点只画点，第二个点开始连线，避免从原点多画一条线。</p>
+            <summary>没采满 60 个点，应该用 continue 还是 break？</summary>
+            <p><strong>我一开始的想法</strong>数组里有些 0 表示还没采到数据。我先想用 <code>continue</code> 跳过这个点，让后面的点继续计算。</p>
+            <p><strong>我后来自己想通的地方</strong>新点放在下标 0，每次旧数据往右走，循环也按 i 递增。只要有效点从左边连续排着，读到第一个未填位置时，后面肯定也没填，所以可以直接 <code>break</code>。</p>
+            <p><strong>这个判断的前提</strong>如果以后允许中间缺一个采样点，后面仍有有效数据，就不能在此处结束。用有效点数控制循环，还能避免把某个真实数值误作空位。</p>
+          </details>
+          <details id="d20261222-queue">
+            <summary>能像先进先出的队列一样，省掉每次移位吗？</summary>
+            <p><strong>我想保留的效果</strong>每秒增加一个新样本，满 60 个就丢掉最老的一个。新点仍要画在左边，我只想省去搬动旧数据的过程。</p>
+            <p><strong>可尝试的办法</strong>把数组当成首尾相接的环，保存下次写入的位置和有效样本数。写满后覆盖最老的数据，绘图从最新样本向前找，依次画到屏幕右边。</p>
+            <p><strong>当前进度</strong>已跑通的是数组移位版。环形缓冲区仍是待做项，改完后要检查写入位置绕回起点时曲线方向是否保持不变。</p>
           </details>
         </section>
-        <footer><strong>待做</strong> 用环形缓冲区替代数组移位，保持新点从左边进入。</footer>
+        <footer><strong>待做</strong> 把 60 个点的数组移位改为环形缓冲区，验证写满一圈后，新点仍从左边进入。</footer>
       </article>
     </main>
     <div id="dock"><aside id="reader" aria-live="polite" aria-atomic="true" hidden></aside></div>
@@ -147,6 +368,9 @@
       <a href="https://docs.espressif.com/projects/esp-idf/zh_CN/stable/esp32s3/api-guides/partition-tables.html">ESP32-S3 分区表</a>
       <a href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/wifi.html">Arduino Wi-Fi</a>
       <a href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/i2c.html">Wire 与 I²C</a>
+      <a href="https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html">ESP32-S3 启动日志</a>
+      <a href="https://docs.platformio.org/en/latest/platforms/espressif32.html">PlatformIO 工程配置</a>
+      <a href="https://github.com/olikraus/u8g2/wiki/u8g2reference">U8g2 绘图参考</a>
     </details>
     <a href="../index.html">返回主页 →</a>
   </footer>

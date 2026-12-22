@@ -33,12 +33,12 @@ input,select,button {
 input {width:226px}
 input::placeholder {color:#747970}
 #reset {color:var(--green); background:#ecf2e9; padding:0 9px}
-#guide {display:flex; gap:20px; align-items:center; font-size:14px; color:var(--muted)}
+#guide {display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; font-size:14px; color:var(--muted)}
 #guide span {display:flex; gap:.5em; align-items:center}
 #guide span:not(#results)::before {
   content:""; width:9px; height:9px; border-radius:50%; background:var(--green)
 }
-#guide span:nth-child(2)::before {background:var(--gold); border-radius:2px; transform:rotate(45deg)}
+#guide span:nth-child(2):not(#results)::before {background:var(--gold); border-radius:2px; transform:rotate(45deg)}
 #results {margin-left:auto; font-variant-numeric:tabular-nums}
 article header {padding:22px 0 14px}
 article header h2 {font:700 clamp(21px,2.3vw,27px)/1.4 system-ui,sans-serif; color:var(--ink)}
@@ -56,7 +56,7 @@ body:not(.tree) main {max-width:780px; margin:auto}
 details {margin:10px 0; color:var(--branch)}
 details p {padding-left:1em; color:var(--ink)}
 .tree #workspace {
-  display:grid; grid-template-columns:minmax(0,1.98fr) minmax(310px,1fr);
+  display:grid; grid-template-columns:minmax(0,1.62fr) minmax(340px,1fr);
   align-items:stretch; gap:clamp(22px,3.2vw,46px)
 }
 .tree article {--indent:32px; --offset:25px}
@@ -116,15 +116,29 @@ details p {padding-left:1em; color:var(--ink)}
 #reader.answer {border-color:#e7d4bd; border-top-color:var(--branch)}
 #reader h3 {font-size:22px; margin:6px 0 12px}
 #reader p {line-height:1.85}
-#reader p+p:has(code:only-child) {line-height:1.5; padding:10px; background:#edf1e9; border-radius:8px}
+#reader p strong, main section p strong {display:block; font-size:.89em; color:var(--green); margin-bottom:3px; letter-spacing:.035em}
+#reader.answer p strong {color:var(--branch)}
+#reader.answer p:first-of-type {background:#fcf3e6; border-radius:9px; padding:10px 13px}
+#reader h3 {line-height:1.4}
+#reader p+p {margin-top:16px}
+#reader .snippet, main section .snippet {line-height:1.55; padding:10px 12px; background:#edf1e9; border-radius:8px; overflow-wrap:anywhere}
+.snippet code {padding:0; font-size:14px}
+#reader .snippet strong {margin-bottom:5px}
+#reader {scrollbar-width:thin; scrollbar-color:#94ac99 transparent}
+#reader.answer .snippet strong {color:var(--green)}
+#fold {font-size:14px; height:33px; color:var(--green); border:1px solid #c6d9cd; border-radius:8px; padding:0 10px}
+#fold:hover, #fold[aria-pressed="true"] {background:#e6f0e6; border-color:var(--spine)}
+.tally {display:none; white-space:nowrap; margin-left:auto; font-size:13px; font-weight:400; color:#486954}
+body.compact:not(.searching) section:not(.reading) .tally {display:block}
+body.compact:not(.searching) section:not(.reading) .branches {display:none}
+body.compact:not(.searching) section:not(.reading) {grid-template-columns:1fr; padding-block:7px}
+body.compact:not(.searching) section:not(.reading) .primary {padding-block:0}
+.tree section.reading .trunk:not([aria-current]) {border-color:var(--green); background:#dcecdf}
 .meta {display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; letter-spacing:.06em; color:var(--green)}
 .answer .meta {color:var(--branch)}
 .close {display:none; background:transparent; border:none; padding:0; width:32px; height:32px; font-size:23px}
 .related {border-top:1px solid var(--rule); margin-top:20px; padding-top:14px; font-size:15px}
-.related h4 {font-weight:500; font-size:14px; color:var(--muted); margin-bottom:6px}
 .related a {display:block; padding:6px 0}
-.related .review {color:var(--branch)}
-.review::before {content:"↳"; padding-right:.4em}
 .related .next {font-weight:600; margin-top:8px}
 @media (max-width:959px) {
   .tree #workspace {display:block}
@@ -154,13 +168,15 @@ details p {padding-left:1em; color:var(--ink)}
   #results {margin:0}
   #tools {gap:6px}
   select,input {padding:0 8px}
+  #guide {justify-content:flex-start}
+  #guide #results {margin-left:auto}
   .tree article {--offset:19px; --indent:22px}
   article header {padding:18px 0 16px}
   article header p {font-size:14px}
   .tree section {display:block; padding-bottom:10px}
   .tree .primary {padding:0}
   .tree section.first::before {top:25px}
-  .tree section.last::before {bottom:auto; height:25px}
+  .tree section.last::before {bottom:auto; height:31px}
   .tree section.first.last::before {display:none}
   .trunk {min-height:48px; padding:7px 12px 7px 5px; gap:10px}
   .num {flex-basis:28px; line-height:28px; font-size:13px}
