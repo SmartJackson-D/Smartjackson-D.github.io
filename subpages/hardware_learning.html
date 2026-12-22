@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>硬件学习笔记</title>
+  <meta name="description" content="按天记录单片机实验、调试过程与复习题。从 ESP32-S3 网络监控器开始。">
+  <link rel="stylesheet" href="../styles/styles.css">
+  <link rel="stylesheet" href="../styles/hardware.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=Noto+Sans+SC:wght@400;700&amp;display=swap">
+  <script src="../scripts/hardware.js" defer></script>
+</head>
+<body class="subpage notebook">
+  <header id="top">
+    <a class="back" href="../index.html">← 返回主页</a>
+    <h1>硬件学习笔记</h1>
+    <div id="tools" hidden>
+      <label for="query">查找知识点
+        <input type="search" id="query" placeholder="试试 Wi-Fi、millis 或 I²C" autocomplete="off">
+      </label>
+      <label for="date">按日期查看
+        <select id="date"><option value="">全部日期</option></select>
+      </label>
+      <button id="reset" type="button">重置</button>
+    </div>
+    <p id="results" role="status" hidden></p>
+  </header>
+  <main id="days">
+    <!-- 每天一个 article，按日期倒序插在此处。沿用 day-YYYY-MM-DD 和各节唯一的 id，日期列表与章节链接自动生成。 -->
+    <article id="day-2026-12-22">
+      <header>
+        <time datetime="2026-12-22">2026 年 12 月 22 日</time>
+        <h2>ESP32-S3 网络监控器，从串口到断线重连</h2>
+        <p>今天我做了个实验。关掉路由器的 2.4 GHz Wi-Fi，串口开始打印 6。重新打开 Wi-Fi 后，又变回了 3。那时我还没写重连逻辑，板子怎么自己连回来了？</p>
+        <p>答案藏在 Arduino 的 Wi-Fi 库里。这次还跑通了定时重连，下一步要把信号强度从串口搬到 OLED 上。</p>
+      </header>
+
+      <section id="d20261222-serial">
+        <h3>按下 RESET，串口为什么还在？</h3>
+        <p>用 VS Code 的 PlatformIO 建工程，开发板选 <code>esp32-s3-devkitc-1</code>，框架选 <code>arduino</code>。PlatformIO 负责构建和烧录，程序在 <code>src/main.cpp</code> 里用 C++ 写。</p>
+        <p>这块双口板的左侧标着 UART。电脑通过 USB 连到 CP210x，再由它把串口数据送给 ESP32-S3。按 RESET 时主控复位，转接芯片仍然通电，电脑里的串口就还在。右侧 USB 直连主控，复位时可能重新枚举。</p>
+        <p>串口两端都设成 <code>115200</code>。复位后先看到的 <code>rst</code>、<code>load</code>、<code>entry</code> 是启动日志，接下来才看到我在 <code>setup()</code> 里打印的 Hello。<code>print</code> 适合拼接同一行，<code>println</code> 输出后换行，<code>printf</code> 可以用占位符。</p>
+        <details>
+          <summary>复习 · 串口突然不刷新，怎么判断程序还在不在跑？</summary>
+          <p>先看终端是否滚到了底部，再看放在所有条件分支外的循环计数有没有增加。还可以从路由器查看设备是否在线。仅凭窗口没动，没法断定主控死机。</p>
+        </details>
+      </section>
+
+      <section id="d20261222-flash">
+        <h3>16 MiB Flash 能装多大的固件？</h3>
+        <p>模组上印着 <code>ESP32-S3-WROOM-1 N16R8</code>。16 MiB Flash 断电保留内容，8 MiB PSRAM 用于运行时数据。选择通用开发板后，还要核对默认容量和分区表。</p>
+        <pre><code>board_upload.flash_size = 16MB
+board_build.partitions = default_16MB.csv
+monitor_speed = 115200</code></pre>
+        <p>读分区表时，我把最后一行的起始地址当成了终点。<code>Offset + Size</code> 才是分区末尾的下一个地址。最后的 coredump 从 <code>0xFF0000</code> 开始，长度 <code>0x10000</code>，正好到 <code>0x1000000</code> 这个边界。</p>
+        <table>
+          <caption>两张 16 MiB 分区表的取舍</caption>
+          <thead><tr><th scope="col">文件系统</th><th scope="col">每个应用分区</th><th scope="col">文件分区</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">SPIFFS</th><td>6.25 MiB</td><td>3.375 MiB</td></tr>
+            <tr><th scope="row">FAT</th><td>3 MiB</td><td>9.875 MiB</td></tr>
+          </tbody>
+        </table>
+        <p>OTA 升级时，旧固件在一个应用分区运行，新固件写到另一个分区。校验通过后更新启动选择，重启才进入新版。小配置适合放 NVS，独立字库和图片适合放文件分区，实时曲线先放 RAM。</p>
+        <details>
+          <summary>复习 · 两个 3 MiB 的应用分区能装一份 4 MiB 固件吗？</summary>
+          <p>不能。每个分区都要独立容纳一份完整固件。第一张表里单个应用分区是 <code>0x640000</code>，即 6,553,600 字节。改大编译时的容量上限也不会改变分区边界。</p>
+        </details>
+      </section>
+
+      <section id="d20261222-flag">
+        <h3>每次连上 Wi-Fi，只打印一次 IP 和 MAC</h3>
+        <p>我先在 <code>setup()</code> 和 <code>loop()</code> 里各定义了一个同名变量，结果它们各自独立。只给循环用的状态可以定义成静态局部变量，函数返回后仍会保留原来的值。</p>
+        <pre><code>static bool infoPrinted = false;</code></pre>
+        <p>连上时先检查这个标志。还没打印过就打印一次 IP 和 MAC，再把它设为 <code>true</code>。检测到断开后改回 <code>false</code>，下次重连就会再打印。RSSI 放在这个判断外面，联网期间持续刷新。</p>
+        <details>
+          <summary>复习 · 如果删掉 static，会看到什么？</summary>
+          <p>每次进入 <code>loop()</code> 都重新初始化为 false，联网时会反复打印同一组信息。给变量取名 <code>infoPrinted</code> 也更容易记住它记录的是哪件事。</p>
+        </details>
+      </section>
+
+      <section id="d20261222-wifi">
+        <h3>没写重连代码，为什么 Wi-Fi 也能恢复？</h3>
+        <p><code>WiFi.begin()</code> 发起连接，获取 IP 需要时间。我把首次连接放进 <code>setup()</code>，在 <code>loop()</code> 里读 <code>WiFi.status()</code>。关掉路由器的无线网络再打开，板子自己重新连上，原来库会在部分断线情况下自动重试。</p>
+        <p>用 <code>WiFi.getAutoReconnect()</code> 可以查看设置。练习手动重连时，我把重试间隔定为 5 秒。只有真正调用 <code>WiFi.reconnect()</code> 时才打印尝试日志，否则容易误以为每秒都重试了一次。</p>
+        <dl>
+          <dt>3 · WL_CONNECTED</dt><dd>已获得 IP。还需要另做连通性测试，才能知道能否访问互联网。</dd>
+          <dt>6 · WL_DISCONNECTED</dt><dd>当前未连接。这是我关掉 Wi-Fi 后读到的值。每秒读一次可能漏掉短暂状态，具体原因要看断线事件。</dd>
+          <dt>RSSI · dBm</dt><dd>ESP32 测量它收到的路由器信号。−30 dBm 比 −60 dBm 强。路由器测的是反方向，读数可以不同。</dd>
+        </dl>
+        <details>
+          <summary>复习 · 为什么在断网分支用 else 更合适？</summary>
+          <p>首次连接中、找不到热点、连接失败和断开都可能暂时没有 IP。若目标只是等连接恢复并控制重试间隔，统一处理未连接分支更清楚。需要排查故障时再细分原因。</p>
+        </details>
+      </section>
+
+      <section id="d20261222-millis">
+        <h3>每秒刷新，怎么还能每 5 秒重连？</h3>
+        <p>我担心每打印一次就更新时间，计时永远到不了 5 秒。两个任务共用同一个上次执行时间时，确实有这个问题。解决办法是<strong>共用当前时间，分别记住上次执行的时间</strong>。</p>
+        <pre><code>static unsigned long lastPrint = 0;
+static unsigned long lastRetry = 0;
+const unsigned long now = millis();</code></pre>
+        <p>联网时检查 <code>now - lastPrint &gt;= 1000</code>，打印后只更新 lastPrint。断线时检查 <code>now - lastRetry &gt;= 5000</code>，尝试重连后只更新 lastRetry。这样就能让出两次检查之间的时间，后面还能处理按键和刷新屏幕。</p>
+        <p>如果要求断开满 5 秒才第一次重试，就在刚检测到掉线的那一轮记录时间。每轮都重置它会导致永远等不满 5 秒。</p>
+        <details>
+          <summary>复习 · 为什么用大于等于，不能只判断等于？</summary>
+          <p>一次读到 999 毫秒，下一次可能已经是 1002 毫秒。只判断相等就错过了这次任务。执行完也要记得更新时间，否则每一轮都会满足条件。</p>
+        </details>
+      </section>
+
+      <section id="d20261222-i2c">
+        <h3>下一次实验 · 用 I²C 找到四针 OLED</h3>
+        <p>以前用 C51 手写过 I²C，这次准备使用 ESP32-S3 的硬件控制器和 <code>Wire.h</code>。普通数据位在 SCL 低电平时准备，在高电平时保持稳定。两条线靠上拉电阻回到高电平，电阻和线路电容会影响上升时间。</p>
+        <p>计划断电后按丝印接线。先核对屏幕支持 3.3 V，GND 接地，VCC 接 3V3，SDA 接 GPIO8，SCL 接 GPIO9。初次用 <code>Wire.begin(8, 9, 100000)</code> 把频率设为 100 kHz。</p>
+        <p>候选地址是 <code>0x3C</code> 和 <code>0x3D</code>。向 <code>Wire.beginTransmission()</code> 传入 7 位地址，再读 <code>Wire.endTransmission()</code> 的返回值。返回 0 意味着有设备应答，屏幕还需要初始化才能显示文字。</p>
+        <details>
+          <summary>复习 · 地址是 0x3C，为什么线上可能看到 0x78？</summary>
+          <p>地址左移一位，最低位补写方向的 0，得到 0x78。第九个时钟主机释放 SDA，设备拉低 SDA 表示 ACK。实际地址和屏幕型号还要上板验证。</p>
+        </details>
+      </section>
+      <footer>
+        <h3>查阅资料</h3>
+        <a href="https://docs.espressif.com/projects/esp-idf/zh_CN/stable/esp32s3/api-guides/partition-tables.html">ESP32-S3 分区表</a>
+        <a href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/wifi.html">Arduino Wi-Fi</a>
+        <a href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/i2c.html">Wire 与 I²C</a>
+      </footer>
+    </article>
+  </main>
+  <footer class="bottom"><a href="#top">回到顶部 ↑</a><a href="../index.html">返回主页 →</a></footer>
+</body>
+</html>
