@@ -1,0 +1,96 @@
+/* Reuse the site's paper, fonts and headings. Scope journal layout to this page. */
+.notebook, .notebook * { box-sizing: border-box; }
+body.subpage.notebook {
+  --ink: #3c332b;
+  --teal: #24655c;
+  --rule: #e4dac8;
+  margin: 32px auto;
+  width: calc(100% - 40px);
+  max-width: 860px;
+  padding: 32px clamp(24px, 6vw, 66px) 26px;
+  font-size: 16px;
+  line-height: 1.75;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.notebook [hidden] { display: none !important; }
+.notebook a { display: inline-block; margin: 0; color: var(--teal); text-underline-offset: .2em; }
+.notebook a:hover, .notebook summary:hover { text-decoration: underline; }
+.notebook :focus-visible { outline: 3px solid #37786d; outline-offset: 4px; }
+.notebook h1 { font-size: clamp(32px, 7vw, 44px); padding: 0 0 14px; margin: 2px 0 20px; letter-spacing: .06em; }
+.notebook h2 { margin: 6px 0 14px; font-size: clamp(23px,4.5vw,30px); line-height: 1.42; color: #553b2d; }
+.notebook h3 { font-size: 20px; line-height: 1.5; color: #70432d; margin: 0 0 12px; }
+.notebook p { margin: 10px 0; letter-spacing: .015em; }
+.notebook strong { color: #97431c; }
+.notebook #tools {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(164px, auto) auto;
+  gap: 12px;
+  align-items: end;
+}
+.notebook label, .notebook #results { font-size: 14px; color: #6c5c4d; }
+.notebook input, .notebook select, .notebook button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 4px 0 0;
+  color: var(--ink);
+  background: #fffefa;
+  border: 1px solid #bcb29f;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 16px;
+  height: 44px;
+  padding: 0 12px;
+}
+.notebook select, .notebook button, .notebook summary { cursor: pointer; }
+.notebook button { color: var(--teal); border-color: #8da8a1; background: transparent; padding-inline: 18px; }
+.notebook button:hover { background: #edf4ef; }
+.notebook article, .notebook section { scroll-margin-top: 1.2rem; }
+.notebook article { margin: 32px 0 0; }
+.notebook article + article { border-top: 2px dashed var(--rule); padding-top: 28px; }
+.notebook time { font-size: 15px; color: var(--teal); font-weight: 700; font-variant-numeric: tabular-nums; }
+.notebook section {
+  padding: 24px 0;
+  border-top: 1px solid var(--rule);
+}
+.notebook article header { padding-bottom: 20px; }
+.notebook section:target h3 { color: var(--teal); }
+.notebook code { padding: .1em .32em; line-height: inherit; color: #813e1f; border-radius: 4px; }
+.notebook pre { margin: 14px 0; padding: 12px 16px; white-space: pre-wrap; overflow-wrap: anywhere; background: #f5eee1; border-left: 3px solid #ac7956; }
+.notebook pre code { background: none; padding: 0; color: #473726; }
+.notebook table { border-collapse: collapse; margin: 18px 0; width: 100%; font-variant-numeric: tabular-nums; }
+.notebook caption { text-align: left; font-size: 14px; margin-bottom: 6px; color: #665344; }
+.notebook th, .notebook td { text-align: right; border-bottom: 1px solid var(--rule); padding: 8px; }
+.notebook thead { background: #f6f0e5; }
+.notebook tr > :first-child { text-align: left; }
+.notebook dl { margin: 16px 0; }
+.notebook dt { font-family: Consolas, monospace; font-size: 15px; font-weight: bold; }
+.notebook dd { margin: 2px 0 12px; }
+.notebook details { background: #eef4ee; border-radius: 6px; margin: 16px 0 0; }
+.notebook summary { padding: 10px 14px; color: #21574f; }
+.notebook details p { padding: 0 14px 14px; margin: 0; }
+.notebook .toc { background: transparent; }
+.notebook .toc summary { padding: 6px 0; }
+.notebook .toc nav { display: grid; gap: 6px; padding-left: 16px; }
+.notebook article footer { border-top: 1px solid var(--rule); padding-top: 18px; }
+.notebook article footer h3 { font-size: 16px; margin-bottom: 4px; }
+.notebook article footer a { margin-right: 16px; text-decoration: underline; }
+.notebook .bottom { display: flex; justify-content: space-between; margin-top: 28px; padding-top: 16px; border-top: 2px dashed var(--rule); }
+@media (max-width: 620px) {
+  body.subpage.notebook { margin: 0; width: 100%; box-shadow: none; border-radius: 0; padding: 18px 5vw; }
+  .notebook #tools { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .notebook #tools label:first-child { grid-column: 1/-1; }
+  .notebook h1 { line-height: 1.5; margin-bottom: 14px; }
+  .notebook article { margin-top: 24px; }
+  .notebook table { font-size: 14px; }
+  .notebook th, .notebook td { padding: 6px 3px; }
+  .notebook pre { padding: 10px; }
+  .notebook summary { padding: 10px; }
+}
+@media print {
+  html, body.subpage.notebook { background: white; width: 100%; margin: 0; padding: 0; box-shadow: none; }
+  .notebook #tools, .notebook #results, .notebook .back, .notebook .bottom, .notebook .toc { display: none; }
+  .notebook h2, .notebook h3 { break-after: avoid; }
+  .notebook pre, .notebook table, .notebook details { break-inside: avoid; }
+}
