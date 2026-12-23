@@ -36,6 +36,71 @@
            header 放 time[datetime]、h2 和当日实测摘要。每个 section#dYYYYMMDD-主题 用 h3 和分段 p，讲清目的、做法、现象。
            只将本人确实问过的问题、遇到的困惑归入 details#dYYYYMMDD-问题。summary 写问题，p 先还原本人想法或观察，再讲处理和验证。
            p 以 strong 标明这一段的作用。代码用 code 并转义，整行示例可用 p.snippet。所有 id 和 data-alias 唯一；footer 只列一项待做。 -->
+      <article id="day-2026-12-23">
+        <header>
+          <time datetime="2026-12-23">2026 年 12 月 23 日</time>
+          <h2>ESP32-S3 网络监控器 · 从画曲线到显示图片</h2>
+          <p>今天讨论了怎样给单色屏传图、谁在调度程序，以及怎样把模块装进外壳。实测进度仍是 OLED 上的 RSSI 滚动曲线。</p>
+        </header>
+        <section id="d20261223-image">
+          <h3>把图片变成屏幕上的点</h3>
+          <p><strong>我的设想</strong>已经能控制 OLED 上的像素了。我想到先算出图片里明暗变化大的位置，只点亮这些位置，让单色屏显示物体的轮廓。</p>
+          <p><strong>先算一帧要传多少数据</strong>这块屏有 128 × 64 个像素。若每个像素用 8 位表示灰度，一帧需要 8192 字节。只保留亮和灭，按每字节 8 个点打包，一帧就只要 1024 字节。</p>
+          <p><strong>处理放在哪一端</strong>想先检查传输和绘图，可以由电脑处理好黑白位图。想练习在单片机上算梯度，就传灰度图，保留像素之间的亮度差。这两条路径都还没上板测试。</p>
+          <details id="d20261223-gradient">
+            <summary>给图片求梯度，只显示轮廓可行吗？</summary>
+            <p><strong>我的出发点</strong>我想把图片中物体的边界留下来。黑白屏只有亮和灭两种状态，关键是决定哪些点该亮。</p>
+            <p><strong>用四个像素想清楚</strong>假设一行灰度是 <code>20, 20, 220, 220</code>。按亮度设阈值 100，右边两个像素都会亮。相邻灰度之差取绝对值则得到 <code>0, 200, 0</code>，只有中间那次跳变超过 100。</p>
+            <p><strong>从一行推广到整幅图</strong>水平和竖直两个方向都要看。可以用 Sobel 算出两个方向的梯度，再按梯度幅值选出边缘点。纹理和阴影也可能产生强边缘，所以结果未必是一圈完整的外轮廓。</p>
+          </details>
+          <details id="d20261223-upload">
+            <summary>先把图片烧进板子，之后从手机换图也要用 OTA 吗？</summary>
+            <p><strong>我在安排学习顺序</strong>最初可以把图片做成数组，随程序一起烧录。后来我想用手机在局域网里选一张图，发给单片机显示，所以不确定是否得先学 OTA。</p>
+            <p><strong>看这次换的是什么</strong>数组编进固件时，换数组需要重新生成并烧录固件。如果程序已经能接收图片，手机只要通过 HTTP POST 发送图像数据，板子接收后刷新显示即可。OTA 用于更新固件，传图可以先做。</p>
+            <p><strong>怎样验证</strong>先用同一份固件连续上传两张不同的图，看屏幕能否切换。只存 RAM 时，断电后这份上传数据会丢失。若要重启后恢复上次的图片，再把它写入 Flash 文件系统并在启动时读回。</p>
+          </details>
+        </section>
+        <section id="d20261223-rtos">
+          <h3>弄清谁在运行 loop()</h3>
+          <p><strong>我的疑问</strong>监控器要同时维持 Wi-Fi 连接、采样、绘图，以后还想接收图片。我担心 ESP32-S3 的性能连运行操作系统都不够。</p>
+          <p><strong>回看现有程序</strong>在这个 Arduino-ESP32 工程里，框架已使用 FreeRTOS。它创建的 <code>loopTask</code> 先调用一次 <code>setup()</code>，随后反复调用 <code>loop()</code>。自己还没写过创建任务的代码，也已经在任务里运行了。</p>
+          <p><strong>可验证，尚未实测</strong>在串口初始化后打印当前任务名和系统任务数。第一行预期为 <code>loopTask</code>，第二行取决于打印时已经启动了哪些任务。</p>
+          <p class="snippet"><strong>串口检查</strong><code>Serial.println(pcTaskGetName(NULL));</code><br><code>Serial.println(uxTaskGetNumberOfTasks());</code></p>
+          <details id="d20261223-capacity">
+            <summary>ESP32-S3 的性能跑得动 FreeRTOS 吗？</summary>
+            <p><strong>我担心的地方</strong>在现有应用上再加一套系统，会不会让小板子忙不过来？</p>
+            <p><strong>结合原来的延时看</strong>在 Arduino-ESP32 中，<code>delay(1000)</code> 会让调用它的任务等待约一秒。此时同一轮循环后面的绘图要等，其他就绪任务仍有机会运行，例如处理 Wi-Fi 通信。</p>
+            <p><strong>怎样判断余量</strong>运行框架已经用到了 FreeRTOS。后续要评估的是新任务各需要多少栈空间、图片处理耗时多长，以及处理时会不会耽误刷新。仅凭任务数量判断不了这些。</p>
+          </details>
+          <details id="d20261223-linux">
+            <summary>FreeRTOS 和路由器上的 Linux 一样吗？</summary>
+            <p><strong>对照手边的设备</strong>两边都能调度多项工作。运行 OpenWrt 的路由器上，Linux 可以把独立程序作为进程运行，ESP32 上的任务通常和应用一起编进固件，共享同一个地址空间。</p>
+            <p><strong>怎么理解实时性</strong>对每秒刷新的曲线而言，即使每次绘图只用几毫秒，也可能因某次等待网络太久而错过刷新。实时性关注能否按时完成。用上 FreeRTOS 后，仍要设计好优先级和等待方式。</p>
+          </details>
+        </section>
+        <section id="d20261223-assembly">
+          <h3>从接线原型到 PCB 和外壳</h3>
+          <p><strong>我想做的成品</strong>把开发板、屏幕和摇杆固定在一块底板上，再装进 3D 打印外壳。我关心电路图、元件清单和外壳模型怎样配合，尤其是小贴片能不能自己焊。</p>
+          <p><strong>讨论中的第一版</strong>保留现成的开发板和显示模块，用底板走线替换杜邦线，用排母让模块可以拔插。这样先处理连接和固定问题，暂时不用把开发板上的供电和下载电路重新做一遍。</p>
+          <p><strong>如何验收</strong>方案还没打样。装配时要同时检查排针能否对齐、屏幕有没有被边框挡住、插头能否插到底，以及摇杆推到极限时会不会碰到外壳。</p>
+          <details id="d20261223-bom">
+            <summary>原理图、BOM 和 3D 打印外壳怎么配合？</summary>
+            <p><strong>从同一个排母看</strong>原理图说明各个引脚接到哪里，BOM 记录位号、型号、数量和封装。PCB 封装的孔距、排距要和实物相符，外壳则要按插好开发板后的总高度留空间。</p>
+            <p><strong>建模前要量什么</strong>把板边、安装孔、屏幕可视区和接口位置放在同一套尺寸图里。外壳开孔还要给插头外皮和摇杆运动留余量。具体尺寸仍需按实物核对。</p>
+          </details>
+          <details id="d20261223-fabrication">
+            <summary>在嘉立创打板，拿回来还要自己焊吗？</summary>
+            <p><strong>下单时的区别</strong>单独做 PCB，收到的是带铜线和焊盘的裸板。要让工厂装上元件，还要选择装配服务，并确认哪些位号由工厂焊接。</p>
+            <p><strong>按底板拆开看</strong>可以让工厂只装小贴片，自己焊排母，再插上已有模块。交给工厂的装配清单和坐标文件要能按位号对应。通孔排母是否也代焊，需要核对所选工艺和订单范围。</p>
+          </details>
+          <details id="d20261223-solder">
+            <summary>贴片电阻这么小，用电烙铁能焊吗？</summary>
+            <p><strong>我的顾虑</strong>看到贴片电阻那么小，我担心普通电烙铁很难焊好。</p>
+            <p><strong>从选封装开始</strong>按英制封装看，1206 约为 3.2 × 1.6 mm，0805 约为 2.0 × 1.25 mm。满足电气要求且空间允许时，可以先用较大的封装，并给烙铁头留出操作位置。</p>
+            <p><strong>讨论的手焊方法</strong>先给一侧焊盘少量上锡，用镊子夹住电阻，重新熔锡并对齐。移开烙铁，等焊锡凝固再松镊子，随后焊另一端。这样先固定一端，另一端就容易操作。还没有实焊记录。</p>
+          </details>
+        </section>
+      </article>
       <article id="day-2026-12-22">
         <header>
           <time datetime="2026-12-22">2026 年 12 月 22 日</time>
