@@ -191,3 +191,46 @@ body.compact:not(.searching) section:not(.reading) .primary {padding-block:0}
   .twig #reader {margin-left:calc(0px - var(--indent) - 8px); position:relative; z-index:1}
   .primary #reader {margin-left:30px}
 }
+
+/* Library references and copyable examples use the same markup in the tree and plain HTML. */
+#recipes,.recipe button,.jump {
+  height:34px; padding:0 10px; color:var(--green); background:#edf4eb;
+  border-color:#bfd3c2; font-size:14px; font-weight:500;
+}
+#recipes {width:145px}
+.meta {gap:8px;flex-wrap:wrap}
+.jump {margin-left:auto}
+.recipe button:hover,.jump:hover,#recipes:hover {background:#dcebdd}
+.recipe {margin-top:22px; min-width:0; scroll-margin-top:16px}
+.recipe h4 {
+  font:700 18px/1.5 system-ui,sans-serif; color:var(--green); padding-top:14px;
+  border-top:1px solid var(--rule); margin-bottom:12px;
+}
+.recipe dl {margin:16px 0 18px}
+.recipe dt {margin-top:11px; line-height:1.6}
+.recipe dd {margin:3px 0 0; font-size:15px; line-height:1.75}
+.recipe dt code {font-weight:600; color:#165344}
+.recipe a {text-decoration:underline}
+.recipe a.doc {display:inline-block; margin-top:10px; font-size:14px}
+.recipe figure {margin:14px 0; border:1px solid #d2dfd1; border-radius:10px; background:#f2f6ee; overflow:hidden}
+.recipe figcaption {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px;
+  font-size:14px; color:var(--green); line-height:1.5; font-weight:600;
+  padding:8px 10px 8px 12px; background:#e2eddf;
+}
+.recipe .copy {background:#fffefa; margin-left:auto; padding:0 9px; height:32px; font-size:13px}
+.recipe pre {padding:12px; margin:0; font:14px/1.65 ui-monospace,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; tab-size:2}
+.recipe pre code {font:inherit; color:#193d34; padding:0; background:transparent}
+@media (min-width:701px) and (max-width:959px) {
+  .tree section.reading:has(.primary #reader) {display:block}
+}
+@media (max-width:700px) {
+  .recipe {margin-top:16px}
+  .recipe h4 {font-size:17px}
+  .recipe figcaption {padding:7px 8px}
+  .recipe pre {padding:10px; font-size:13px}
+  .recipe dd {font-size:14px}
+  #recipes {width:133px}
+  #recipes,.jump {font-size:13px}
+  .primary #reader:has(.recipe) {margin-left:0}
+}

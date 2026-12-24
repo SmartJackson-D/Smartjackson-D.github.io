@@ -10,6 +10,7 @@
   const query = byId('query');
   const reset = byId('reset');
   const fold = byId('fold');
+  const recipes = byId('recipes');
   const wide = matchMedia('(min-width: 960px)');
   const nodes = new Map();
   const normalize = s => s.toLowerCase().normalize('NFKC').replace(/[\s‐‑–_-]/g, '');
@@ -24,6 +25,38 @@
     a.href = '#' + node.id;
     return a;
   };
+
+  // Copy the original text rather than the line wrapping shown on a narrow screen.
+  function setupRecipe(panel) {
+    const heading = panel.querySelector('h4');
+    heading.tabIndex = -1;
+    for (const figure of panel.querySelectorAll('figure')) {
+      const label = figure.querySelector('figcaption');
+      const code = figure.querySelector('pre > code');
+      if (!label || !code) continue;
+      const copy = create('button', 'copy', '复制代码');
+      copy.type = 'button';
+      copy.setAttribute('aria-label', '复制代码 · ' + label.textContent);
+      label.append(copy);
+      let timer;
+      copy.addEventListener('click', async () => {
+        clearTimeout(timer);
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          copy.textContent = '已复制';
+        } catch {
+          if (!code.isConnected) return;
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          copy.textContent = '已选中，请手动复制';
+        }
+        timer = setTimeout(() => { copy.textContent = '复制代码'; }, 2600);
+      });
+    }
+  }
 
   // The HTML notes remain readable without JS. Derive the tree and reader from the same notes.
   function capture(source, titleEl, row, parent) {
@@ -49,6 +82,10 @@
     article.querySelectorAll(':scope > section').forEach((section, i) => {
       const row = {day, el: section, index: i, number: String(i + 1).padStart(2, '0')};
       row.main = capture(section, section.querySelector('h3'), row, null);
+      row.main.recipe = section.querySelector(':scope > .recipe');
+      if (row.main.recipe && row.main.recipe.querySelector('h4')) {
+        setupRecipe(row.main.recipe);
+      }
       row.questions = [...section.querySelectorAll(':scope > details')].map(detail =>
         capture(detail, detail.querySelector('summary'), row, row.main));
       day.rows.push(row);
@@ -74,6 +111,30 @@
     return day;
   });
   if (!nodes.size) return;
+  // Each day owns its examples. New entries don't need a separate link list.
+  if (recipes) {
+    for (const day of journals) {
+      const group = create('optgroup');
+      group.label = day.stamp;
+      for (const {main} of day.rows) {
+        const title = main.recipe?.querySelector('h4');
+        if (title) group.append(new Option(title.textContent, main.id));
+      }
+      if (group.children.length) recipes.append(group);
+    }
+    const total = recipes.options.length - 1;
+    recipes.hidden = !total;
+    recipes.options[0].text = '代码速查 · ' + total;
+    recipes.addEventListener('change', () => {
+      const node = nodes.get(recipes.value);
+      recipes.selectedIndex = 0;
+      if (!node?.recipe) return;
+      const hash = '#' + node.id;
+      if (location.hash !== hash) history.pushState(null, '', hash);
+      go(node.id);
+      showRecipe(node);
+    });
+  }
   document.body.classList.add('tree');
   byId('tools').hidden = byId('guide').hidden = false;
   const empty = create('p', 'empty', '没有找到相关笔记。换个关键词，或重置筛选。');
@@ -81,6 +142,18 @@
 
   let selected = null;
   let first = null;
+  function showRecipe(node) {
+    const panel = node.recipe;
+    panel.querySelector('h4')?.focus({preventScroll:true});
+    if (wide.matches) {
+      // At the end of a day the sticky reader can be pushed above the viewport.
+      const top = reader.getBoundingClientRect().top;
+      if (top < 0) window.scrollBy(0, top - 22);
+      reader.scrollTop += panel.getBoundingClientRect().top - reader.getBoundingClientRect().top - 16;
+    } else {
+      panel.scrollIntoView({block:'start'});
+    }
+  }
   function render(node, navigate = false) {
     if (selected) {
       selected.anchor.removeAttribute('aria-current');
@@ -99,6 +172,12 @@
     else if (parent) anchor.after(reader);
     else anchor.parentElement.after(reader);
     const meta = create('div', 'meta', (parent ? '旁枝问题' : '主干实验') + '  /  ' + row.number);
+    if (node.recipe) {
+      const jump = create('button', 'jump', '函数与代码 ↓');
+      jump.type = 'button';
+      jump.addEventListener('click', () => showRecipe(node));
+      meta.append(jump);
+    }
     const close = create('button', 'close', '×');
     close.type = 'button';
     close.setAttribute('aria-label', '收起笔记');
