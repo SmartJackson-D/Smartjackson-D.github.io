@@ -36,11 +36,89 @@
            header 放 time[datetime]、h2 和当日实测摘要。每个 section#dYYYYMMDD-主题 用 h3 和分段 p，讲清目的、做法、现象。
            只将本人确实问过的问题、遇到的困惑归入 details#dYYYYMMDD-问题。summary 写问题，p 先还原本人想法或观察，再讲处理和验证。
            p 以 strong 标明这一段的作用。代码用 code 并转义，整行示例可用 p.snippet。所有 id 和 data-alias 唯一；footer 只列一项待做。 -->
+      <article id="day-2026-12-24">
+        <header>
+          <time datetime="2026-12-24">2026 年 12 月 24 日</time>
+          <h2>ESP32-S3 · 温湿度接收方案与 RSSI 环形缓冲区</h2>
+          <p>凌晨把家电联动缩小到先接收温湿度。晚上写了环形缓冲区的采样逻辑，复盘从右往左绘图时的下标和连线条件。新画法还没有上板结果。</p>
+        </header>
+        <section id="d20261224-control">
+          <h3>从家电联动退回到先收温度</h3>
+          <p><strong>接着昨晚的设想</strong>加湿器要按湿度开关，空调要在温度低时启动。我先沿着手机已经能控制家电这条线，想弄清楚 ESP32 能接手哪一步。</p>
+          <p><strong>讨论后的取舍</strong>读取温度、判断是否开启、发送设备能识别的命令，三件事可以分开验证。控制端连用什么协议都还没确定，所以先暂停家电联动，把目标缩到接收温湿度。</p>
+          <details id="d20261224-control-protocol">
+            <summary>加湿器只能用厂商应用操作，硬件还能通过局域网或蓝牙控制吗？</summary>
+            <p><strong>我的疑问</strong>如果所有操作都得在应用里点，单片机算出了开关状态又该往哪里发？我后来倾向于选有公开控制协议的设备。</p>
+            <p><strong>核对具体功能</strong>先查对应型号是否公开了开关命令和状态查询方式。蓝牙可能只负责首次配网，设备接进 Wi-Fi 后也可能只接受云端命令。仅凭连接方式还选不出控制方案。</p>
+          </details>
+          <details id="d20261224-control-app">
+            <summary>空调已经能用手机控制，能模拟手机请求，或直接运行官方应用吗？</summary>
+            <p><strong>思路的变化</strong>我先想到让单片机发出和手机一样的请求。要是每种家电都得单独适配，能不能在路由器或单片机上模拟一部手机，统一运行官方应用？</p>
+            <p><strong>先看请求发给谁</strong>同一个开机按钮，可能让手机直接联系空调，也可能先联系厂商服务。手机能操作只验证了整条路径可用，还不能确定空调对局域网开放了什么接口。</p>
+            <p><strong>运行环境的限制</strong>ESP32-S3 上的 Arduino 工程没有安卓应用的运行环境。路由器运行 Linux 也不等于能直接安装手机应用。是否有适用于这台空调的本地接口仍未确认。</p>
+          </details>
+          <details id="d20261224-control-ha">
+            <summary>Home Assistant 放在哪里运行？开源项目能直接放到 ESP32 上吗？</summary>
+            <p><strong>我手头的条件</strong>没有多余的手机或电脑可以一直开着。我想弄清楚，整套服务要放在路由器、云端还是单片机上，网上找到的程序到底由谁运行。</p>
+            <p><strong>按程序的职责区分</strong>Home Assistant 主服务需要合适的主机。ESP32 可以只运行扫描和解析程序。看开源项目时，先分清哪些代码负责平台接入，哪些代码把一帧广播转换成读数。后者才是这次想参考的部分。</p>
+          </details>
+        </section>
+        <section id="d20261224-ble-read">
+          <h3>把收到广播和读出温度分开验证</h3>
+          <p><strong>讨论方案</strong>保留温湿度计原厂固件，在现有 Arduino 工程中用 <code>NimBLE-Arduino</code> 扫描。查看广播的服务数据，先把带有 <code>0xFE95</code> 的帧列为小米 MiBeacon 候选。这个标记本身不能确定是哪一台传感器。</p>
+          <p><strong>怎样判断成功</strong>先核对产品类型和广播格式，再按版本处理数据。若温湿度字段受加密保护，还需要对应设备的授权配置。等能读出数值后，对照温湿度计屏幕看几次变化，注意广播和屏幕可能在不同时刻刷新。</p>
+          <p><strong>实际进度</strong>还没有这台设备的扫描结果。具体广播版本、字段格式和能否离线读数都待确认。</p>
+          <details id="d20261224-ble-web">
+            <summary>既然有网页能控制米家，能不能借它读温度？</summary>
+            <p><strong>线索</strong>我看到过用网页控制米家设备的说法，随后把注意力转到开源项目如何解码数据。</p>
+            <p><strong>要区分的数据来源</strong>网页显示的读数可能来自后台服务，ESP32 扫描得到的却是一帧广播。即使网页能显示温度，也不能据此确定温度在广播中的位置。网页实际走哪条路径没有核实。</p>
+          </details>
+          <details id="d20261224-ble-local">
+            <summary>能只保留解码部分，一次配置以后就离线用吗？</summary>
+            <p><strong>我想省下的部分</strong>我想对照两个开源项目，弄清楚初始化和每次接收分别做什么。如果绑定信息可以复用，就不用把整套程序都搬进单片机。</p>
+            <p><strong>能复用多久</strong>对于使用绑定密钥的广播，在绑定配置保持有效期间，可以用同一份本地配置处理后续帧。重新绑定后需要重新核对，不能假定配置永久有效。</p>
+            <p><strong>验证设想</strong>在已经能正常读数的前提下，断开外网并重启接收板，观察温湿度变化时能否持续得到新值。只显示重启前的旧数值，不能证明离线接收成功。</p>
+          </details>
+        </section>
+        <section id="d20261224-ring-write">
+          <h3>每秒只写一个位置</h3>
+          <p><strong>回到 RSSI 曲线</strong>移位版每来一个新点，最多要搬 59 个旧值。环形缓冲区让旧值留在原位，每秒只覆盖一个槽。屏幕仍要保持最新点在左边。</p>
+          <p><strong>这次写出的逻辑</strong>让 <code>index</code> 始终指向下一次要写的位置。先存当前采样，再把位置往前推一格。</p>
+          <p class="snippet"><strong>写入顺序</strong><code>historyRSSI[index] = wifiRSSI;</code><br><code>index = (index + 1) % 60;</code></p>
+          <p><strong>手推一圈</strong>从下标 0 开始，第 60 个样本写进 59，随后 <code>index</code> 回到 0。第 61 个样本覆盖下标 0 的第一个样本，下一次要写的位置变成 1。写入顺序已经理清，尚未确认上板效果。</p>
+          <details id="d20261224-ring-mod">
+            <summary>用循环让下标加一，到头归零，换成取余该怎么写？</summary>
+            <p><strong>最初的想法</strong>我想到在 <code>while</code> 里反复取当前下标，每次加一，再用 <code>if</code> 判断是否该回到零。以 5 个位置为例，加到 5 就归零，这样能走完 0 到 4。</p>
+            <p><strong>第一次改写</strong>我先写成 <code>index = index % 5;</code>。把 3 代进去，余数还是 3。只要下标一直在合法范围内，反复取余就会一直留在原地。</p>
+            <p><strong>补上前进的一步</strong>后来我把加一放到取余之前，得到 <code>index = (index + 1) % 5;</code>。这样 3 变 4，4 变 0。放回监控器，只在产生新样本时执行一次，采样节奏仍由原来的一秒定时控制。</p>
+          </details>
+        </section>
+        <section id="d20261224-ring-draw">
+          <h3>从最老的样本开始，向左画到最新点</h3>
+          <p><strong>这次换了读法</strong>上次设想从最新点往回读。这次代码里让 <code>tempIndex</code> 从写指针出发，屏幕位置从 59 开始。写满后，下一次要覆盖的恰好是最老样本，所以可以按时间从旧到新读，同时在屏幕上从右往左画。</p>
+          <p><strong>复盘循环方向</strong>原来的 <code>for (int i = 59; i &gt;= 0; i++)</code> 第二轮就会走到 60，离结束条件越来越远。屏幕位置要用 <code>i--</code>，从最右侧有效点逐步走到 0。</p>
+          <p><strong>复盘读取位置</strong>原式 <code>historyRSSI[(tempIndex + 1) % 60]</code> 跳过了起点，也没有改变 <code>tempIndex</code>，下一轮仍读同一格。改为先取当前值，再更新临时下标。绘图不能改变下次采样的写入位置。</p>
+          <p class="snippet"><strong>每轮读取</strong><code>int sample = historyRSSI[tempIndex];</code><br><code>tempIndex = (tempIndex + 1) % 60;</code></p>
+          <p><strong>坐标换算</strong>用本轮读到的 <code>sample</code> 计算高度。沿用之前的显示范围时，先把值限制在 −40 到 −10，再把同一范围映射到 y = 62 到 38。两处范围保持一致，便于单独核对曲线方向。</p>
+          <p><strong>未满时从哪里读</strong>建议增加从 0 开始的有效点数 <code>dataCount</code>，每写一次增加 1，最多为 60。只写了 3 个点时，<code>index</code> 指向空着的第 3 格，最老的点还在第 0 格。两种情况可以合成同一条式子。</p>
+          <p class="snippet"><strong>绘图起点</strong><code>int tempIndex = (index + 60 - dataCount) % 60;</code><br><code>int firstX = dataCount - 1;</code></p>
+          <p><strong>复盘连线</strong>让有符号变量 <code>i</code> 从 <code>firstX</code> 递减到 0。原来的 <code>i &gt; 0</code> 会让最右端第一点就尝试连线，反而漏掉最左端。改用 <code>i &lt; firstX</code>，每轮结束保存当前坐标。只有一个点时单独画点，没有数据时跳过循环。</p>
+          <p><strong>对照样例</strong>用 5 格依次写入 A 到 F，数组按下标排成 F、B、C、D、E。读指针从 1 出发，依次取 B、C、D、E、F，画在横坐标 4、3、2、1、0。屏幕从左看就是 F、E、D、C、B。这个例子只用于推演。</p>
+          <p><strong>模拟检查</strong>用连续序号模拟 60 格缓冲区，检查修正后的读写顺序。第 61 次写入后，左端是 61，右端是 2，共 59 条线段。这里检查的是下标和连线次数，实际 OLED 画面还没验证。</p>
+          <details id="d20261224-ring-check">
+            <summary>写完才发现这么多逻辑漏洞，怎么在写的时候自己查出来？</summary>
+            <p><strong>这次的困惑</strong>写入只有两行，到了读取、绘图和连线，好几处条件都出了问题。我想知道怎样在写代码时就把这些问题找出来。</p>
+            <p><strong>先看头两轮</strong>把数组缩成 5 格，逐轮记下读哪一格、画在哪一列、此时有没有上一个点。第一轮能看出能否连线，第二轮能看出下标有没有动、方向对不对。</p>
+            <p><strong>再检查边界</strong>用样本序号代替信号强度。0 个点不画，1 个点没有线段，59 个点不读空格。第 60 次写入刚好填满，第 61 次只淘汰第 1 个样本。这样能把顺序错误和真实信号波动分开检查。</p>
+          </details>
+        </section>
+        <footer><strong>待做</strong> 把修正后的读写逻辑放回 OLED 工程，观察第 61 个点进入时，最老的点是否从右端消失、新点是否仍在左端。</footer>
+      </article>
       <article id="day-2026-12-23">
         <header>
           <time datetime="2026-12-23">2026 年 12 月 23 日</time>
           <h2>ESP32-S3 网络监控器 · 从画曲线到显示图片</h2>
-          <p>今天讨论了怎样给单色屏传图、谁在调度程序，以及怎样把模块装进外壳。实测进度仍是 OLED 上的 RSSI 滚动曲线。</p>
+          <p>今天讨论了怎样给单色屏传图、谁在调度程序，以及怎样把模块装进外壳。晚间又把蓝牙温湿度采集加入了学习计划。实测进度仍是 OLED 上的 RSSI 滚动曲线。</p>
         </header>
         <section id="d20261223-image">
           <h3>把图片变成屏幕上的点</h3>
@@ -100,6 +178,23 @@
             <p><strong>讨论的手焊方法</strong>先给一侧焊盘少量上锡，用镊子夹住电阻，重新熔锡并对齐。移开烙铁，等焊锡凝固再松镊子，随后焊另一端。这样先固定一端，另一端就容易操作。还没有实焊记录。</p>
           </details>
         </section>
+        <section id="d20261223-ble-plan">
+          <h3>给监控器加一个温湿度数据源</h3>
+          <p><strong>晚上的新问题</strong>之前画曲线用的是开发板自己测到的 Wi-Fi 信号强度。换成米家温湿度计 3，读数来自另一台设备，得先弄清楚谁能收到它发出的数据。</p>
+          <p><strong>方案分两步</strong>先让 ESP32-S3 接收低功耗蓝牙（BLE）广播，尝试把温湿度显示到 OLED 上。等读数能稳定更新，再考虑按湿度控制加湿器。当天只确定了学习顺序，还没收到实物广播。</p>
+          <details id="d20261223-ble-router">
+            <summary>温湿度计用蓝牙吗？能直接接到 OpenWrt 路由器上吗？</summary>
+            <p><strong>最初的思路</strong>路由器一直开着，我想先确认它有没有蓝牙网关功能，能不能直接用它收温度。</p>
+            <p><strong>接收端要有什么</strong>要收 BLE 广播，设备得有蓝牙硬件，还得有软件识别广播里的数据。路由器能运行 OpenWrt、能提供 Wi-Fi，都不足以证明它能收 BLE。手头路由器的蓝牙能力没有实测。</p>
+            <p><strong>改用开发板</strong>ESP32-S3 自带 BLE，能直接做扫描实验。先看能否反复收到对应广播，再看里面有没有可读的测量值。这样可以单独检查接收环节。</p>
+          </details>
+          <details id="d20261223-ble-humidity">
+            <summary>能让 ESP32 根据湿度给加湿器发开关信号吗？</summary>
+            <p><strong>我的设想</strong>如果单片机已经知道湿度，就让它判断什么时候需要加湿，再把决定发给加湿器。</p>
+            <p><strong>拆开验证</strong>可以先让程序根据模拟读数输出“开”或“关”。这只能验证判断逻辑。加湿器接受什么指令、执行后能否读回状态，还要看具体机型支持的控制接口。</p>
+          </details>
+        </section>
+        <footer><strong>待做</strong> 用 ESP32-S3 扫描附近的 BLE 广播，确认能否连续收到温湿度计的候选帧。</footer>
       </article>
       <article id="day-2026-12-22">
         <header>
