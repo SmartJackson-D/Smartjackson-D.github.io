@@ -43,8 +43,8 @@
       <article id="day-2026-12-25">
         <header>
           <time datetime="2026-12-25">2026 年 12 月 25 日</time>
-          <h2>ESP32-S3 · 曲线的读取方向与断电保存</h2>
-          <p>先检查环形数组怎样从最新一格往回读，再让监控器记住启动次数。启动计数已能正常递增，刷新屏幕时直接使用内存里的数值。</p>
+          <h2>ESP32-S3 · 曲线读取、启动计数与按键输入</h2>
+          <p>从最新样本往回读 RSSI，用 Preferences 保存启动次数。随后用杜邦线模拟按键，已能分辨按下和松开，20 毫秒消抖还在推演。</p>
         </header>
         <section id="d20261225-ring">
           <h3>从最新一格往回画 RSSI</h3>
@@ -171,7 +171,106 @@ else oled.print("ERR");</code></pre>
             <p><strong>看清调用</strong><code>getUInt("bootCount", 0)</code> 的 0 是读取失败时的备用值，不会写入。只有 <code>putUInt("bootCount", 0)</code> 成功才真的把存储值改为 0。首次运行直接用读取默认值即可。</p>
           </details>
         </section>
-        <footer><strong>待做</strong> 把启动时读回旧值的做法用到累计运行时间，先验证每分钟保存一次、重启后能接着计时。</footer>
+        <section id="d20261225-gpio">
+          <h3>用杜邦线模拟按键，先读 GPIO21 的电平</h3>
+          <p><strong>为什么先换到按键</strong>启动计数跑通后，我把累计计时往后放了放。小屏上想分两页看，第一页放基本信息，第二页放 RSSI 数值和曲线。要用按键翻页，先得能分清接通和断开。</p>
+          <p><strong>单独练输入</strong>我备份了监控器程序，把主程序精简到串口和 OLED 初始化。<a href="#d20261222-oled">屏幕接线</a>保持 SDA 接 GPIO8、SCL 接 GPIO9。没有实体按钮，就在面包板上用杜邦线把 GPIO21 和 GND 临时接通。</p>
+          <p><strong>先确定按下对应哪个值</strong>GPIO21 配成内部上拉输入。线断开时，上拉让输入保持高电平。接地时，输入变低。所以这里读到 0 才代表按下，松开又回到 1。后面的按下、松开检测已经跑通。</p>
+          <div class="recipe">
+            <h4>Arduino GPIO · 用 pinMode 和 digitalRead 检查上拉输入</h4>
+            <p><strong>使用位置</strong>PlatformIO 的 Arduino-ESP32 框架自带 GPIO 和串口接口，无需添加 lib_deps 或创建 GPIO 对象。下面只保留串口，单独放进主程序即可核对电平。这里和下方的边沿示例都是整理改写，未单独上板。接地前确认选的是 GPIO21 且已配置为输入。</p>
+            <dl>
+              <dt><code>const uint8_t buttonPin = 21;</code></dt><dd>文件顶部给 GPIO 编号取名，后续配置和读取用同一个常量。21 是 GPIO 编号，不是从排针一端数到第 21 个孔。</dd>
+              <dt><code>pinMode(buttonPin, INPUT_PULLUP)</code></dt><dd>在 setup() 中先传引脚号，再传模式，两项都是 uint8_t。返回 void。打开内部上拉后再读，不能把输出高电平的脚直接接地。</dd>
+              <dt><code>digitalRead(buttonPin)</code></dt><dd>传入引脚号，返回 int，表示采样瞬间的 HIGH 或 LOW。用相等比较得到 bool 类型的按下状态。</dd>
+              <dt><code>Serial.begin(115200)</code></dt><dd>在 setup() 初始化串口，波特率与监视器一致，无返回值。Serial 是框架提供的对象。</dd>
+              <dt><code>Serial.println(level)</code></dt><dd>打印整数并换行，返回写出的字节数，类型为 size_t。这里直接看 1 和 0，先不做页面判断。</dd>
+            </dl>
+            <figure>
+              <figcaption>独立示例 · 整理后的接线检查，每 200 毫秒读一次</figcaption>
+              <pre><code>#include &lt;Arduino.h&gt;
+
+const uint8_t buttonPin = 21;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(buttonPin, INPUT_PULLUP);
+}
+
+void loop() {
+  int level = digitalRead(buttonPin);
+  Serial.println(level);
+  delay(200);
+}</code></pre>
+            </figure>
+            <p><strong>怎么检查</strong>断开、接地、再断开，每种状态保持一秒，预期依次看到一组 1、一组 0、一组 1。<code>delay(200)</code> 让当前任务暂停 200 毫秒，返回 void，只为读清输出。短按可能落在两次采样之间，下一步去掉这段等待。</p>
+            <a class="doc" href="https://github.com/espressif/arduino-esp32/blob/2.0.17/cores/esp32/esp32-hal-gpio.h">GPIO 接口与常量 · Arduino-ESP32 2.0.17 源码对照，工程版本待确认 ↗</a>
+          </div>
+          <details id="d20261225-jumper">
+            <summary>没有按钮，杜邦线用公公、公母还是母母？还需要电阻吗？</summary>
+            <p><strong>手头的条件</strong>我想先用面包板和线模拟一个开关。需要弄清线的两端怎么选，以及松开后靠什么让引脚有确定的读数。</p>
+            <p><strong>看两端的接口</strong>插面包板孔用公头，套裸露的排针用母头。两端都接面包板孔就用公公，一端接排针、一端接孔用公母，两端都套排针才用母母。实际线头组合未单独记录。</p>
+            <p><strong>电阻放在哪里</strong>这次用芯片内部的上拉电阻，不再外接上拉。杜邦线只负责接通或断开输入与地。断开后能回到 HIGH，就是这里要检查的现象。</p>
+          </details>
+          <details id="d20261225-pin-mode">
+            <summary>普通输入、上拉、下拉和输出怎么选？有 analogRead 吗？</summary>
+            <p><strong>当时的问题</strong>看到 pinMode 有几种模式，又看到读取函数带有 digital，我想弄清模式和读数之间的关系。</p>
+            <p><strong>看断开时谁决定电平</strong><code>INPUT</code> 没有内部上下拉，外部也不驱动时可能悬空。<code>INPUT_PULLUP</code> 默认高，适合按下接地。<code>INPUT_PULLDOWN</code> 默认低，通常配合按下接 3.3 V。<code>OUTPUT</code> 用来主动驱动引脚。</p>
+            <p><strong>这次只读开关</strong><code>analogRead(pin)</code> 用于支持 ADC 的输入，返回原始转换值，类型为 uint16_t。ESP32-S3 的 GPIO21 不属于 ADC 引脚。这次只需要高低两种状态，没有做模拟采样。</p>
+          </details>
+          <details id="d20261225-pin-type">
+            <summary>引脚号用 uint8_t 就够了，什么时候要换 int、int16_t 或 uint32_t？</summary>
+            <p><strong>我的判断</strong>引脚号很小，也不用负数，所以我想用 8 位无符号数。这里 21 落在 0 到 255 之间，恰好也和 GPIO 接口的参数类型一致。</p>
+            <p><strong>按用途选</strong>读回的电平跟随接口用 int。需要表示负数且范围在 −32768 到 32767 之间时可用 int16_t。需要明确 32 位无符号存储时，例如<a href="#d20261225-preferences">启动计数</a>，用 uint32_t。单写 uint 无法从名字看出位宽。</p>
+          </details>
+        </section>
+        <section id="d20261225-edge">
+          <h3>从一直按住，到只在按下和松开时各报一次</h3>
+          <p><strong>要分清两件事</strong>接地一秒，期间每次读到的都是 LOW。如果每读到一次 LOW 就翻一页，一次长按可能翻很多页。翻页要找的是从 HIGH 变到 LOW 的那一轮。</p>
+          <p><strong>比较前后两次</strong>把上次读数留到下一轮。本次和上次不同时，向低变就报 pressed，向高变就报 released。处理完变化再保存本次读数。若先覆盖旧值，两次比较用的就成了同一个值。</p>
+          <p><strong>实际进度</strong>已经能识别按下和松开，练习中还没有观察到接触抖动。我希望动作发生后 OLED 立即刷新。消抖、按动作刷新和双页切换尚未验证。</p>
+          <div class="recipe">
+            <h4>Arduino GPIO · 检测按下和松开边沿</h4>
+            <p><strong>使用位置</strong>沿用<a href="#d20261225-gpio">上拉输入示例</a>的文件头、buttonPin 和 setup()，用下面整段替换 loop()。串口事件检测放在每轮循环里，独立于<a href="#d20261222-millis">每秒刷屏的计时分支</a>。</p>
+            <dl>
+              <dt><code>static int lastPinState = digitalRead(buttonPin);</code></dt><dd>第一次进入 loop() 时读取起始电平，以后保留上次结果。这里把上电时的状态当作起点，上电时已经按住不会凭空报一次按下。</dd>
+              <dt><code>int pinState = digitalRead(buttonPin);</code></dt><dd>每轮取得新读数。与上一轮比较，HIGH → LOW 是下降沿，LOW → HIGH 是上升沿。</dd>
+              <dt><code>Serial.println(pinState == LOW ? "pressed" : "released")</code></dt><dd>只在变化分支中调用。根据新电平选一条字符串输出并换行，返回写出的字节数。最后更新历史值。</dd>
+            </dl>
+            <figure>
+              <figcaption>替换片段 · 根据按键练习整理，尚未加入消抖</figcaption>
+              <pre><code>void loop() {
+  static int lastPinState = digitalRead(buttonPin);
+  int pinState = digitalRead(buttonPin);
+
+  if (pinState != lastPinState) {
+    Serial.println(pinState == LOW ? "pressed" : "released");
+    lastPinState = pinState;
+  }
+}</code></pre>
+            </figure>
+            <p><strong>按序列验证</strong>输入依次为 1、1、0、0、0、1 时，预期只在第 3 次报 pressed、第 6 次报 released。保持接地时不重复打印。若接触瞬间实际读到 1、0、1、0，程序会识别出三次变化，这正是还要考虑消抖的原因。</p>
+          </div>
+          <details id="d20261225-first-refresh">
+            <summary>currentTimeLoop 初值就是 0，能省掉首次刷新的标志吗？</summary>
+            <p><strong>我当时的写法</strong>按当时思路整理的条件是 <code>currentTimeLoop == 0 || currentTimeLoop - lastTimeLoop &gt;= 1000</code>。我没有在 setup() 里给 currentTimeLoop 赋计时值。第一次进入 loop() 时它仍为 0，所以想用这个条件先执行一次，少维护一个标志。</p>
+            <p><strong>成立的前提</strong>判断必须在第一次给它赋 <code>millis()</code> 之前。若先更新时间，初始化串口和屏幕已经花掉一段时间，首次判断时就未必是 0。计时值还会回绕，0 也不能唯一代表首次进入。</p>
+            <p><strong>和按键分开看</strong>如果只要求一开始就显示，可以在初始化完成时先画一帧，后面按时间差刷新。按键检测仍然每轮执行，否则一秒内接通又断开，两次刷屏可能都只读到 HIGH。漏读是代码复盘中的可能情况。</p>
+          </details>
+        </section>
+        <section id="d20261225-debounce">
+          <h3>推演非阻塞消抖，先确定 20 毫秒从哪一刻算</h3>
+          <p><strong>已有的理解</strong>我知道硬件上可以用滤波减小快速跳变，软件上可以延时后再读一次。监控器还要刷屏和处理网络，所以我想把等待改成<a href="#d20261222-millis">用 millis() 比较时间差</a>，中间让循环继续运行。</p>
+          <p><strong>我的方案</strong>第一次发现电平改变时记下 startTime。等待期间继续采样，先保留原来的稳定电平。等 <code>currentTime - startTime &gt;= 20UL</code> 时再看当前读数，和原稳定值不同才更新并报告一次。两个时间值都用 unsigned long，单位为毫秒。</p>
+          <p><strong>还没验证的假设</strong>这个方案假定接触能在 20 毫秒内稳定。20 毫秒是讨论时选的复查间隔，没有测过这根线的抖动时长，也还没有上板验证消抖逻辑。</p>
+          <details id="d20261225-debounce-clock">
+            <summary>消抖要频繁重新计时吗？从第一次变化起等 20 毫秒再看行不行？</summary>
+            <p><strong>我想省掉的操作</strong>第一次变化已经有了起点，我想让时间继续走，到点再把当时的读数交给稳定状态。每轮都检查是否到点，并不要求每轮都重写开始时间。</p>
+            <p><strong>用一次假设的跳变比较</strong>假设 0 毫秒首次变低，17 毫秒又变高，19 毫秒再次变低。按我的方法，20 毫秒时读到低就可以确认，可这时距离最后一次变化只过了 1 毫秒。</p>
+            <p><strong>另一种判断条件</strong>如果要求连续 20 毫秒都没检测到变化，就只在原始读数再次改变时重记时间。这个例子最早要到 39 毫秒才能确认。前一种检查到点时的电平，后一种检查从最后一次观察到变化起过了多久。两种方法都可以让循环继续运行。</p>
+          </details>
+        </section>
+        <footer><strong>待做</strong> 在串口边沿检测里试一次首次变化后等 20 毫秒再复查，反复接通、保持和断开，检查每次操作是否只报一对 pressed 和 released。</footer>
       </article>
       <article id="day-2026-12-24">
         <header>
