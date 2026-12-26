@@ -40,6 +40,76 @@
            涉及库或可复用实现时，在主干正文与旁枝之间放一个 div.recipe。h4 为“库名 · 功能”，p 交代依赖和插入位置，
            dl 用 dt>code 和 dd 解释调用，figure 内用 figcaption 标注示例类型、pre>code 存放转义后的原始多行代码。
            写清检查方法和实测边界。速查菜单和复制按钮自动生成，不手动维护索引。 -->
+      <article id="day-2026-12-26">
+        <header>
+          <time datetime="2026-12-26">2026 年 12 月 26 日</time>
+          <h2>ESP32-S3 · 从消抖流程图到 OLED 翻页设计</h2>
+          <p>写了按键消抖代码，也画了流程图。复盘时把计时拆成取消、开始和确认三个分支，再确定两页显示怎样响应按键。消抖和翻页都还没有上板验证记录。</p>
+        </header>
+        <section id="d20261226-debounce">
+          <h3>把流程图拆成每轮 loop() 能做完的判断</h3>
+          <p><strong>卡在哪里</strong>昨天已经能<a href="#d20261225-edge">识别按下和松开</a>。今天对照自己画的流程图和写出的代码，难点在于图上的“等 20 毫秒”。程序经过这个判断很多次，怎样知道哪次该开始等，哪次该检查时间？</p>
+          <p><strong>先看两轮相同的输入</strong>假设稳定电平是 HIGH。第 100 毫秒读到 LOW，要记下 100。第 105 毫秒又读到 LOW，这次要保留 100，才能算出已经等了 5 毫秒。两轮的电平完全一样，区别只在于有没有开始计时。这个区别就用 <code>pinTransferFlag</code> 留给下一轮。</p>
+          <p><strong>对照昨天的方案</strong>昨天考虑过<a href="#d20261225-debounce-clock">从首次变化起等到点再读</a>。今天复盘的写法多了一条取消条件。只要采样时发现电平回到已确认的值，就撤销本轮计时。再离开这个值时才记新起点。这样检查的是连续多次采样的结果，两次采样之间的变化仍可能漏掉。</p>
+          <p><strong>代码复盘</strong>原来的条件块有一处缺少大括号。C++ 的 <code>if</code> 不带花括号时只管紧随的一条语句。整理时给每个分支加上括号，把开始计时和保存起点放在一起。这处写法是否造成过误报，尚未确认。</p>
+          <div class="recipe">
+            <h4>Arduino GPIO 与 millis() · 用标志位实现非阻塞消抖</h4>
+            <p><strong>使用位置</strong>PlatformIO 的 Arduino-ESP32 自带这些接口，无需新增 <code>lib_deps</code>。沿用<a href="#d20261225-gpio">上拉输入练习</a>的文件头 <code>#include &lt;Arduino.h&gt;</code> 和全局常量 <code>const uint8_t buttonPin = 21;</code>。在 <code>setup()</code> 中先调用 <code>Serial.begin(115200)</code> 和 <code>pinMode(buttonPin, INPUT_PULLUP)</code>。用下面的函数替换单独练习的 <code>loop()</code>，接回监控器时仅移入函数体，放在每秒采样的判断之外。</p>
+            <dl>
+              <dt><code>static int stablePin = digitalRead(buttonPin);</code></dt><dd>第一次进入循环时以实际读数为起点。digitalRead 接收 GPIO 编号，返回 int。上拉接地为 LOW，断开为 HIGH。每轮另读一次 pinState，确认前保留 stablePin。</dd>
+              <dt><code>static bool pinTransferFlag = false;</code></dt><dd>false 表示没有待确认的变化，true 表示起点有效。它只记录是否在计时，按下和松开两个方向共用。</dd>
+              <dt><code>unsigned long currentTimePin = millis();</code></dt><dd>无参数，返回 unsigned long 毫秒数，每轮更新。起点 lastTimePin 用相同类型并跨轮保存，只在开始计时时写入。</dd>
+              <dt><code>currentTimePin - lastTimePin &gt;= 20UL</code></dt><dd>用无符号时间差判断是否达到 20 毫秒。只有正在计时且采样值仍偏离稳定值时才检查，错过恰好第 20 毫秒也能确认。</dd>
+              <dt><code>Serial.println(stablePin == LOW ? "pressed" : "released")</code></dt><dd>更新稳定值并结束计时后打印一次。框架提供 Serial 对象，println 返回写出的字节数，类型为 size_t。接入翻页时只取这个分支里确认的 LOW。</dd>
+            </dl>
+            <figure>
+              <figcaption>替换片段 · 按流程图整理的三个互斥分支，串口检查用</figcaption>
+              <pre><code>void loop() {
+  static int stablePin = digitalRead(buttonPin);
+  static bool pinTransferFlag = false;
+  static unsigned long lastTimePin = 0;
+
+  int pinState = digitalRead(buttonPin);
+  unsigned long currentTimePin = millis();
+
+  if (pinState == stablePin) {
+    pinTransferFlag = false;
+  } else if (!pinTransferFlag) {
+    lastTimePin = currentTimePin;
+    pinTransferFlag = true;
+  } else if (currentTimePin - lastTimePin &gt;= 20UL) {
+    stablePin = pinState;
+    pinTransferFlag = false;
+    Serial.println(stablePin == LOW ? "pressed" : "released");
+  }
+}</code></pre>
+            </figure>
+            <p><strong>电脑模拟</strong>初始为 HIGH。第 100 毫秒接地，117 毫秒断开，119 毫秒再接地。第 120 毫秒离新起点只过了 1 毫秒，直到 139 毫秒才报 pressed。保持接地不会重复报告。第 200 毫秒断开并保持，220 毫秒报 released。这组输入用于检查分支，实际接触抖动时长仍未知。</p>
+            <a class="doc" href="https://github.com/espressif/arduino-esp32/blob/2.0.17/cores/esp32/esp32-hal-misc.c">millis() 源码对照 · Arduino-ESP32 2.0.17，工程版本待确认 ↗</a>
+          </div>
+          <details id="d20261226-flag">
+            <summary>流程图已经画出来了，怎么判断哪里要加 flag？</summary>
+            <p><strong>我的困难</strong>复杂一点的程序，我常常先写一部分，遇到问题再改。即使画了流程图，也很难提前想全要定义哪些变量。我想找到下次还能用的判断办法。</p>
+            <p><strong>在一轮结束处停下来</strong>假设这轮刚记完起点，下一轮还能直接读出电平和当前时间。靠这两项却看不出上次确认了什么、有没有在等、从什么时候开始等。这三件事分别交给稳定电平、计时标志和起点。</p>
+            <p><strong>判断是否需要新变量</strong>如果现有数据就能回答，直接写条件。例如“时间到了吗”可以由时间差算出，无需再存一个到时标志。只有下一轮还需要、又无法从已有值判断的信息才需要另外保存。</p>
+          </details>
+          <details id="d20261226-nesting">
+            <summary>判断一层套一层，能不能写得简单一点？</summary>
+            <p><strong>我看到的问题</strong>先判断电平变没变，再判断是否开始计时，里面还要判断时间够不够。每加一个条件，主要动作就往里缩一层。</p>
+            <p><strong>换个顺序</strong>先处理最容易排除的情况。电平相同就取消。电平不同且没开始计时，就记起点。剩下的才检查时间。用一串 <code>if / else if</code>，一轮只进一个分支。尚未到点时自然走到后面的网络和屏幕逻辑。</p>
+            <p><strong>提前返回放在哪里</strong>讨论过把按键扫描单独写成函数，处理完一种情况就 <code>return</code>。如果直接从 <code>loop()</code> 返回，排在后面的采样和刷新也会被跳过。这里保留平铺的条件分支。</p>
+          </details>
+        </section>
+        <section id="d20261226-pages">
+          <h3>让一次确认的按下对应一次 OLED 翻页</h3>
+          <p><strong>为什么先做翻页</strong>反复改消抖逻辑，很难从屏幕上看到进展。我决定继续原来的监控器项目，先把两页怎么切换设计清楚。第一页看设备信息，第二页看 RSSI 数值和<a href="#d20261225-ring">历史曲线</a>。</p>
+          <p><strong>讨论方案</strong>用 <code>currentPage</code> 记住当前页，初值为 0。屏幕初始化后先画第 0 页。确认按下时执行 <code>currentPage = (currentPage + 1) % 2</code>，页号依次变为 1、0。保持按住没有新的按下事件，松开只更新按键状态。</p>
+          <p><strong>分开采样和显示</strong>设想用 <code>refreshOLED()</code> 按页号重画，翻页时直接使用已有数据。<a href="#d20261222-millis">每秒一次的采样</a>在两页都继续。这样停在设备信息页时曲线仍能积累，按一下也不会往数组里多塞一个样本。</p>
+          <p><strong>验收设想</strong>从第 0 页按住两秒，应立即切到第 1 页并停住，松开后再按才回到第 0 页。停留十秒再翻回曲线页，检查这段时间的采样是否还在。页号和刷新函数目前只用于说明设计，未确认屏幕效果。</p>
+        </section>
+        <footer><strong>待做</strong> 把确认按下的事件接到 OLED，先用两个页码验证按住不连翻、松开再按能返回。</footer>
+      </article>
+
       <article id="day-2026-12-25">
         <header>
           <time datetime="2026-12-25">2026 年 12 月 25 日</time>
